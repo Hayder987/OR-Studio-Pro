@@ -1,71 +1,183 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
+import "qrc:/ui"
 
 ApplicationWindow {
     id: root
-    width: 1440
-    height: 860
-    minimumWidth: 1024
-    minimumHeight: 640
+    width: 1480
+    height: 900
+    minimumWidth: 1080
+    minimumHeight: 680
     visible: true
-    title: appMeta.name + " v" + appMeta.version
-    color: "#0B0E14"
+    title: projectModel.hasProject
+           ? (projectModel.projectName + (commandStack.dirty ? " *" : "") + " — " + appMeta.name)
+           : (appMeta.name + " v" + appMeta.version)
+    color: Theme.bgRoot
 
-    Rectangle {
+    property bool showWelcome: !projectModel.hasProject
+    property bool showLeftPanel: true
+    property bool showInspector: true
+    property bool showTimeline: true
+    property string activeCategory: "media"
+
+    // Global keyboard shortcuts
+    Shortcut { sequence: "Ctrl+Z"; onActivated: commandStack.undo() }
+    Shortcut { sequence: "Ctrl+Y"; onActivated: commandStack.redo() }
+    Shortcut { sequence: "Ctrl+S"; onActivated: if (projectModel.hasProject) projectModel.saveProject() }
+    Shortcut { sequence: "Ctrl+B"; onActivated: if (projectModel.hasProject) timelineModel.splitClipAtPlayhead("") }
+    Shortcut { sequence: "Delete"; onActivated: if (projectModel.hasProject) timelineModel.deleteSelectedClip(timelineModel.rippleEnabled) }
+    Shortcut { sequence: "M"; onActivated: if (projectModel.hasProject) timelineModel.addMarkerAtPlayhead("") }
+    Shortcut { sequence: "Space"; onActivated: if (projectModel.hasProject) progMon.isPlaying = !progMon.isPlaying }
+    Shortcut { sequence: "Left"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(-1) }
+    Shortcut { sequence: "Right"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(1) }
+    Shortcut { sequence: "Home"; onActivated: if (projectModel.hasProject) timelineModel.playheadTicks = 0 }
+    Shortcut { sequence: "End"; onActivated: if (projectModel.hasProject) timelineModel.playheadTicks = timelineModel.durationTicks }
+
+    // Welcome Screen
+    WelcomeScreen {
         anchors.fill: parent
-        color: "#0B0E14"
+        visible: root.showWelcome
+        onOpenProjectRequested: openProjDlg.open()
+        onProjectReady: root.showWelcome = false
+        onOpenSettingsRequested: settingsDlg.open()
+    }
 
-        ColumnLayout {
-            anchors.centerIn: parent
-            spacing: 16
-            width: Math.min(parent.width - 80, 680)
+    // Main Editor Workspace (upper-ui.png + mandatory lower-ui-timeline-design.png)
+    ColumnLayout {
+        anchors.fill: parent
+        visible: !root.showWelcome
+        spacing: 0
 
-            Image {
-                source: "qrc:/icons/or_studio_pro.svg"
-                Layout.preferredWidth: 72
-                Layout.preferredHeight: 72
-                Layout.alignment: Qt.AlignHCenter
-                fillMode: Image.PreserveAspectFit
+        TopBar {
+            Layout.fillWidth: true
+            onToggleLeftPanel: root.showLeftPanel = !root.showLeftPanel
+            onToggleInspector: root.showInspector = !root.showInspector
+            onToggleTimeline: root.showTimeline = !root.showTimeline
+            onOpenSettings: settingsDlg.open()
+            onOpenExport: noticeDlg.showMessage("Export Studio", "Export Studio & FFmpeg render queue connect in Phase 9.")
+            onOpenTerminal: noticeDlg.showMessage("AI Agent Terminal", "Multi-session AI CLI terminal & Application Control API connect in Phase 8. Detected CLIs: " + hwInfo.detectedAiClis.join(", "))
+            onGoHome: root.showWelcome = true
+            onSaveRequested: {
+                if (projectModel.projectPath === "") saveProjDlg.open();
+                else projectModel.saveProject();
             }
+        }
 
-            Label {
-                text: appMeta.name
-                color: "#F1F5F9"
-                font.pixelSize: 28
-                font.weight: Font.DemiBold
-                Layout.alignment: Qt.AlignHCenter
-            }
+        // Resizable vertical split: Upper Workspace | Lower Mandatory Timeline
+        SplitView {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            orientation: Qt.Vertical
+            handle: Rectangle { implicitHeight: 4; color: SplitHandle.pressed ? Theme.accent : Theme.border }
 
-            Label {
-                text: "Foundation Initialized — Phase 1 Complete"
-                color: "#38BDF8"
-                font.pixelSize: 13
-                Layout.alignment: Qt.AlignHCenter
-            }
+            // Upper workspace: Left Rail | Media Browser | Program Monitor | Inspector
+            RowLayout {
+                SplitView.fillWidth: true
+                SplitView.fillHeight: true
+                SplitView.minimumHeight: 280
+                spacing: 0
 
-            Rectangle {
-                Layout.fillWidth: true
-                color: "#11151D"
-                border.color: "#283040"
-                border.width: 1
-                radius: 10
-                implicitHeight: infoCol.implicitHeight + 28
+                LeftRail {
+                    Layout.fillHeight: true
+                    activeCategory: root.activeCategory
+                    onCategorySelected: function(cat) {
+                        if (root.activeCategory === cat && root.showLeftPanel) {
+                            root.showLeftPanel = false;
+                        } else {
+                            root.activeCategory = cat;
+                            root.showLeftPanel = true;
+                        }
+                    }
+                }
 
-                ColumnLayout {
-                    id: infoCol
-                    anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 6
+                SplitView {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    orientation: Qt.Horizontal
+                    handle: Rectangle { implicitWidth: 4; color: SplitHandle.pressed ? Theme.accent : Theme.border }
 
-                    Label { text: "CPU: " + hwInfo.cpuName + " (" + hwInfo.logicalCores + " threads)"; color: "#CBD5E1"; font.pixelSize: 12 }
-                    Label { text: "RAM: " + (hwInfo.totalRamMB / 1024).toFixed(1) + " GB total / " + (hwInfo.availableRamMB / 1024).toFixed(1) + " GB free"; color: "#CBD5E1"; font.pixelSize: 12 }
-                    Label { text: "GPU Backend: " + renderCaps.backendName + " — " + renderCaps.adapterName + " (FL " + renderCaps.featureLevel + ")"; color: "#CBD5E1"; font.pixelSize: 12 }
-                    Label { text: "HLSL Compute Self-Test: " + (renderCaps.computeSelfTestPassed ? "PASS" : "SKIP/FAIL"); color: renderCaps.computeSelfTestPassed ? "#34D399" : "#F59E0B"; font.pixelSize: 12 }
-                    Label { text: "FFmpeg: " + (hwInfo.ffmpegPath !== "" ? hwInfo.ffmpegPath : "Not detected"); color: "#94A3B8"; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                    Label { text: "Log: " + appMeta.logPath; color: "#64748B"; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    LeftBrowserPanel {
+                        visible: root.showLeftPanel
+                        SplitView.preferredWidth: 278
+                        SplitView.minimumWidth: 210
+                        SplitView.maximumWidth: 460
+                        activeCategory: root.activeCategory
+                        onCloseRequested: root.showLeftPanel = false
+                        onImportRequested: noticeDlg.showMessage("Media Import", "Live FFprobe metadata, thumbnail filmstrip, and waveform import engine arrives in Phase 3.")
+                        onAddTextRequested: function(presetTitle) {
+                            var trkId = timelineModel.firstTrackIdByKind("text");
+                            timelineModel.addClip(trkId, {
+                                name: presetTitle,
+                                kind: "text",
+                                textContent: presetTitle,
+                                startTicks: timelineModel.playheadTicks,
+                                durationTicks: 240000
+                            });
+                        }
+                        onAddTransitionRequested: timelineModel.addDissolveAtSelectedCut()
+                    }
+
+                    ProgramMonitor {
+                        id: progMon
+                        SplitView.fillWidth: true
+                        SplitView.minimumWidth: 420
+                    }
+
+                    InspectorPanel {
+                        visible: root.showInspector
+                        SplitView.preferredWidth: 296
+                        SplitView.minimumWidth: 230
+                        SplitView.maximumWidth: 460
+                        onCloseRequested: root.showInspector = false
+                    }
                 }
             }
+
+            // Lower workspace: MANDATORY timeline design matching lower-ui-timeline-design.png
+            TimelinePanel {
+                visible: root.showTimeline
+                SplitView.fillWidth: true
+                SplitView.preferredHeight: Math.round(root.height * 0.37)
+                SplitView.minimumHeight: 210
+            }
+        }
+    }
+
+    SettingsDialog { id: settingsDlg }
+
+    Dialog {
+        id: noticeDlg
+        property string bodyText: ""
+        modal: true
+        anchors.centerIn: parent
+        width: 400
+        standardButtons: Dialog.Ok
+        background: Rectangle { radius: Theme.radiusLg; color: Theme.bgPanel; border.color: Theme.borderStrong; border.width: 1 }
+        function showMessage(t, b) { title = t; bodyText = b; open(); }
+        Label { width: parent.width; text: noticeDlg.bodyText; color: Theme.textSecondary; font.pixelSize: 12; wrapMode: Text.WordWrap }
+    }
+
+    FileDialog {
+        id: openProjDlg
+        title: "Open OR Studio Pro Project"
+        nameFilters: ["OR Studio Pro Project (*.orsp)"]
+        onAccepted: {
+            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
+            if (projectModel.openProject(p)) root.showWelcome = false;
+        }
+    }
+
+    FileDialog {
+        id: saveProjDlg
+        title: "Save OR Studio Pro Project"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "orsp"
+        nameFilters: ["OR Studio Pro Project (*.orsp)"]
+        onAccepted: {
+            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
+            projectModel.saveProjectAs(p);
         }
     }
 }

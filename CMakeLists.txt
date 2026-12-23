@@ -69,6 +69,32 @@ if(WIN32)
     target_link_libraries(or_render PUBLIC d3d11 dxgi d3dcompiler ole32)
 endif()
 
+# --- storage library ---
+add_library(or_storage STATIC
+    storage/StorageDb.h
+    storage/StorageDb.cpp
+)
+target_include_directories(or_storage PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_storage PUBLIC or_core Qt6::Core Qt6::Sql)
+
+# --- timeline library ---
+add_library(or_timeline STATIC
+    timeline/TimelineTypes.h
+    timeline/TimelineTypes.cpp
+    timeline/TimelineModel.h
+    timeline/TimelineModel.cpp
+)
+target_include_directories(or_timeline PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_timeline PUBLIC or_core Qt6::Core)
+
+# --- project library ---
+add_library(or_project STATIC
+    project/ProjectModel.h
+    project/ProjectModel.cpp
+)
+target_include_directories(or_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_project PUBLIC or_core or_storage or_timeline Qt6::Core)
+
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
 if(WIN32)
@@ -85,6 +111,9 @@ target_include_directories(ORStudioPro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ORStudioPro PRIVATE
     or_core
     or_render
+    or_storage
+    or_timeline
+    or_project
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -117,7 +146,11 @@ target_include_directories(or_foundation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(or_foundation_tests PRIVATE
     or_core
     or_render
+    or_storage
+    or_timeline
+    or_project
     Qt6::Core
+    Qt6::Sql
     Qt6::Test
 )
 add_test(NAME or_foundation_tests COMMAND or_foundation_tests)

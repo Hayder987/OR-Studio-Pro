@@ -1,5 +1,16 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="ui/qmldir">../ui/qmldir</file>
+        <file alias="ui/Theme.qml">../ui/Theme.qml</file>
+        <file alias="ui/OrIcon.qml">../ui/OrIcon.qml</file>
+        <file alias="ui/TopBar.qml">../ui/TopBar.qml</file>
+        <file alias="ui/LeftRail.qml">../ui/LeftRail.qml</file>
+        <file alias="ui/LeftBrowserPanel.qml">../ui/LeftBrowserPanel.qml</file>
+        <file alias="ui/ProgramMonitor.qml">../ui/ProgramMonitor.qml</file>
+        <file alias="ui/InspectorPanel.qml">../ui/InspectorPanel.qml</file>
+        <file alias="ui/TimelinePanel.qml">../ui/TimelinePanel.qml</file>
+        <file alias="ui/WelcomeScreen.qml">../ui/WelcomeScreen.qml</file>
+        <file alias="ui/SettingsDialog.qml">../ui/SettingsDialog.qml</file>
         <file alias="ui/Main.qml">../ui/Main.qml</file>
         <file alias="icons/or_studio_pro.svg">icons/or_studio_pro.svg</file>
     </qresource>

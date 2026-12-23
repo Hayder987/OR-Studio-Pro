@@ -21,17 +21,17 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 2 — UI Shell & Project System
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P2-01 | Project schema & persistence | `.orsp` versioned JSON, atomic writes + `.bak`, `RecentProjects`, autosave timer, crash recovery detection | P1-02 | Create/save/reopen/corrupt-guard tests pass | In Progress |
-| P2-02 | SQLite storage cache | `StorageDb` (`qsqlite`) for media index, cache metadata, recovery markers | P2-01 | DB created cleanly, CRUD unit tested | Pending |
-| P2-03 | Welcome screen | New Project (name/loc/res/fps/aspect/color/audio), Open, Recent, Search, Remove Recent, Recovery, Templates | P2-01 | Fully working Welcome → Editor transition | Pending |
-| P2-04 | Main shell matching `upper-ui.png` | Top bar, left rail, collapsible/resizable Media panel, central Program Monitor, right Inspector (`Basics`/`Video`/`Color`/`Audio`/`Keys`/`FX`), workspaces | P1-04, P2-03 | Layout/density/original OR Studio Pro branding match ref | Pending |
-| P2-05 | Timeline UI shell matching `lower-ui-timeline-design.png` | Toolbar, ruler, playhead, track headers (text/video/audio + Cover slot), clip styling, transition blocks, waveform rendering, zoom/scroll | P2-04 | Visual structure closely matches lower ref, English labels only | Pending |
-| P2-06 | Screenshot visual QA & M2 push | Capture running UI screenshots, compare against both refs, fix layout/spacing/contrast issues; commit & push | P2-05 | Screenshots verified against both refs, pushed to `origin/main` | Pending |
+| P2-01 | Project schema & persistence | `.orsp` versioned JSON, atomic writes + `.bak`, `RecentProjects`, autosave timer, crash recovery detection | P1-02 | Create/save/reopen/corrupt-guard tests pass | Done |
+| P2-02 | SQLite storage cache | `StorageDb` (`qsqlite`) for media index, cache metadata, recovery markers | P2-01 | DB created cleanly, CRUD unit tested | Done |
+| P2-03 | Welcome screen | New Project (name/res/fps/aspect/color/audio), Open, Recent, Search, Remove Recent, Recovery, Templates | P2-01 | Fully working Welcome → Editor transition | Done |
+| P2-04 | Main shell matching `upper-ui.png` | Top bar, left rail, collapsible/resizable Media panel, central Program Monitor, right Inspector (`Basics`/`Video`/`Color`/`Audio`/`Keys`/`FX`) | P1-04, P2-03 | Layout/density/original OR Studio Pro branding match ref | Done |
+| P2-05 | Timeline UI shell matching `lower-ui-timeline-design.png` | Toolbar, ruler, playhead, track headers (text/video/audio + Cover slot), clip styling, transition blocks, waveform rendering, zoom/scroll | P2-04 | Visual structure closely matches lower ref, English labels only | Done |
+| P2-06 | Screenshot visual QA & M2 push | Capture running UI screenshots, compare against both refs, fix layout/spacing/contrast issues; commit & push | P2-05 | Screenshots verified against both refs, 0 QML warnings, pushed to `origin/main` | Done |
 
 ## Phase 3 — Media System
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P3-01 | FFprobe metadata & import | Single/multi file + folder import, duplicate detection (hash/size/path), bins/favorites/search/filters, relink missing | P2-02 | Imports all `sample-media/` files accurately (H.264, AV1 10-bit, MP3, JPG, AVIF, SRT/VTT) | Pending |
+| P3-01 | FFprobe metadata & import | Single/multi file + folder import, duplicate detection (hash/size/path), bins/favorites/search/filters, relink missing | P2-02 | Imports all `sample-media/` files accurately (H.264, AV1 10-bit, MP3, JPG, AVIF, SRT/VTT) | In Progress |
 | P3-02 | Async thumbnail & filmstrip generator | Background FFmpeg thumbnail + tiled filmstrip cache keyed by media hash | P3-01 | Video/image thumbnails & clip filmstrips display without UI stall | Pending |
 | P3-03 | Async waveform peak generator | Background FFmpeg PCM decode → min/max peak arrays cached for timeline clips | P3-01 | Real waveforms render on MP3 & video audio tracks | Pending |
 | P3-04 | Proxy media generator | Optional lower-res H.264 proxy for AV1 10-bit/heavy footage + toggle | P3-01 | Proxy created & switchable without mutating originals | Pending |

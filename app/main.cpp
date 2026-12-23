@@ -1,11 +1,16 @@
 #include "core/AppInfo.h"
+#include "core/CommandStack.h"
 #include "core/HardwareInfo.h"
 #include "core/Logger.h"
 #include "core/Settings.h"
+#include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
+#include "storage/StorageDb.h"
+#include "timeline/TimelineModel.h"
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
+#include <QDir>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QJsonDocument>
@@ -19,7 +24,6 @@
 #include <cstdio>
 
 int main(int argc, char* argv[]) {
-    // Prefer Direct3D 11 for Qt Quick rendering to match native D3D11 compute pipeline.
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Direct3D11);
     QQuickStyle::setStyle(QStringLiteral("Basic"));
 
@@ -46,8 +50,11 @@ int main(int argc, char* argv[]) {
     const QCommandLineOption shotOpt(QStringLiteral("screenshot"),
                                      QStringLiteral("Capture rendered main window PNG to path and exit."),
                                      QStringLiteral("path"));
+    const QCommandLineOption editorDemoOpt(QStringLiteral("open-sample-preview"),
+                                           QStringLiteral("Open editor preloaded with read-only sample-media references for QA."));
     parser.addOption(smokeOpt);
     parser.addOption(shotOpt);
+    parser.addOption(editorDemoOpt);
     parser.process(app);
 
     orstudio::Settings settings;
@@ -56,12 +63,23 @@ int main(int argc, char* argv[]) {
     orstudio::Logger::info(QStringLiteral("hw"), hwInfo.summaryText());
 
     orstudio::D3D11Backend renderBackend;
-    const bool forceSw = !settings.hardwareAcceleration();
-    renderBackend.initialize(settings.preferredGpuIndex(), forceSw);
+    renderBackend.initialize(settings.preferredGpuIndex(), !settings.hardwareAcceleration());
     const bool gpuSelfTestOk = renderBackend.runColorAdjustSelfTest();
-    orstudio::Logger::info(QStringLiteral("render.selftest"),
-                           gpuSelfTestOk ? QStringLiteral("D3D11 compute shader test PASS")
-                                         : QStringLiteral("D3D11 compute shader test SKIP/FAIL"));
+
+    orstudio::StorageDb storageDb;
+    storageDb.open();
+
+    orstudio::CommandStack commandStack;
+    orstudio::TimelineModel timelineModel(&commandStack);
+    orstudio::ProjectModel projectModel(&commandStack, &timelineModel, &storageDb);
+    projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
+    QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
+                     [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
+
+    if (parser.isSet(editorDemoOpt)) {
+        const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
+        projectModel.loadSamplePreviewLayout(sampleDir);
+    }
 
     QQmlApplicationEngine engine;
     QVariantMap appMeta;
@@ -79,6 +97,9 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("hwInfo"), &hwInfo);
     engine.rootContext()->setContextProperty(QStringLiteral("renderCaps"), renderCaps);
     engine.rootContext()->setContextProperty(QStringLiteral("appSettings"), &settings);
+    engine.rootContext()->setContextProperty(QStringLiteral("commandStack"), &commandStack);
+    engine.rootContext()->setContextProperty(QStringLiteral("timelineModel"), &timelineModel);
+    engine.rootContext()->setContextProperty(QStringLiteral("projectModel"), &projectModel);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(
@@ -98,7 +119,7 @@ int main(int argc, char* argv[]) {
     if (parser.isSet(smokeOpt) || parser.isSet(shotOpt)) {
         const QString shotPath = parser.value(shotOpt);
         const bool isSmoke = parser.isSet(smokeOpt);
-        QTimer::singleShot(800, &app, [&engine, &hwInfo, renderCaps, shotPath, isSmoke]() {
+        QTimer::singleShot(900, &app, [&engine, &hwInfo, renderCaps, shotPath, isSmoke]() {
             if (!shotPath.isEmpty() && !engine.rootObjects().isEmpty()) {
                 if (auto* win = qobject_cast<QQuickWindow*>(engine.rootObjects().first())) {
                     const QImage img = win->grabWindow();
@@ -125,6 +146,7 @@ int main(int argc, char* argv[]) {
     }
 
     const int rc = app.exec();
+    storageDb.close();
     renderBackend.shutdown();
     orstudio::Logger::info(QStringLiteral("app"), QStringLiteral("Exited with code %1").arg(rc));
     orstudio::Logger::shutdown();
