@@ -1,9 +1,12 @@
+#include "color/ColorEngine.h"
 #include "core/AppInfo.h"
 #include "core/CommandStack.h"
 #include "core/HardwareInfo.h"
 #include "core/Logger.h"
 #include "core/Settings.h"
+#include "effects/EffectRegistry.h"
 #include "media/MediaManager.h"
+#include "motion/SubtitleCodec.h"
 #include "playback/PlaybackController.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
@@ -79,6 +82,9 @@ int main(int argc, char* argv[]) {
     orstudio::ProjectModel projectModel(&commandStack, &timelineModel, &storageDb);
     orstudio::MediaManager mediaManager(&projectModel, &timelineModel, &storageDb,
                                         hwInfo.ffmpegPath(), hwInfo.ffprobePath());
+    orstudio::EffectRegistry effectRegistry;
+    orstudio::ColorEngine colorEngine;
+    orstudio::SubtitleCodec subtitleCodec;
     orstudio::PlaybackController playbackController(&timelineModel, &projectModel, &mediaManager,
                                                     &renderBackend, hwInfo.ffmpegPath());
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
@@ -179,6 +185,9 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("timelineModel"), &timelineModel);
     engine.rootContext()->setContextProperty(QStringLiteral("projectModel"), &projectModel);
     engine.rootContext()->setContextProperty(QStringLiteral("mediaManager"), &mediaManager);
+    engine.rootContext()->setContextProperty(QStringLiteral("effectRegistry"), &effectRegistry);
+    engine.rootContext()->setContextProperty(QStringLiteral("colorEngine"), &colorEngine);
+    engine.rootContext()->setContextProperty(QStringLiteral("subtitleCodec"), &subtitleCodec);
     engine.rootContext()->setContextProperty(QStringLiteral("playbackController"), &playbackController);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));

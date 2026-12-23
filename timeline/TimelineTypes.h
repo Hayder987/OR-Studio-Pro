@@ -90,13 +90,30 @@ struct ClipItem {
     bool isCompound = false;
     QJsonArray nestedClips; // saved ClipItem JSON payloads when isCompound == true
 
-    // Basic color grading parameters
+    // Basic & extended color grading parameters
     double exposure = 0.0;
     double contrast = 1.0;
     double highlights = 0.0;
     double shadows = 0.0;
+    double whites = 0.0;
+    double blacks = 0.0;
     double saturation = 1.0;
+    double vibrance = 0.0;
     double temperature = 0.0;
+    double tint = 0.0;
+    double liftR = 0.0, liftG = 0.0, liftB = 0.0;
+    double gammaR = 0.0, gammaG = 0.0, gammaB = 0.0;
+    double gainR = 0.0, gainG = 0.0, gainB = 0.0;
+    QString lutPath;
+
+    // Compositing, text style & FX stack
+    QString blendMode = QStringLiteral("normal");
+    QString textColor = QStringLiteral("#FFFFFF");
+    QString textStrokeColor = QStringLiteral("#000000");
+    double textStrokeWidth = 2.0;
+    int textFontSize = 48;
+    bool textVertical = false;
+    QJsonArray effects;
 
     QList<KeyframeItem> keyframes;
 

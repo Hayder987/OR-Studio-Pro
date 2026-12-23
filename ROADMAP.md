@@ -57,11 +57,11 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 6 — Effects, Transitions, Motion Graphics & Color
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P6-01 | Effects system | Registry, stack reorder/enable/reset/presets/keyframes; blur, sharpen, glow, vignette, film grain, distortion, chroma/luma key, denoise, transform | P5-03 | Effects preview & apply to export pipeline | Pending |
-| P6-02 | Transitions | Dissolve, dip black/white, zoom, slide, push, wipe, blur, glitch, film burn, light leak; duration/direction/easing | P5-03 | Transition block spans cut, previews & exports | Pending |
-| P6-03 | Text, subtitles & motion graphics | Rich/vertical text, SRT/VTT import/export, typography/fill/stroke/shadow/glow, templates, shapes, stickers/SVG/WebP/GIF assets | P5-02 | `sample-captions.srt`/`.vtt` render properly with Unicode | Pending |
-| P6-04 | Color grading & scopes | Exposure/contrast/highlights/shadows/whites/blacks/temp/tint/sat/vib, lift-gamma-gain wheels, RGB curves, `.cube` 3D LUT import/export, Histogram/Waveform/RGB Parade/Vectorscope, before/after split | P5-03 | Real-time grading & scopes respond to frame | Pending |
-| P6-05 | Speed controls & compositing | Speed/reverse/freeze frame/ramp, blend modes, masks, adjustment layers, nested sequences; commit & push M6 | P6-01, P6-04 | Freeze/speed/reverse/LUT verified, pushed | Pending |
+| P6-01 | Effects system | Registry, stack reorder/enable/reset/presets/keyframes; blur, sharpen, glow, vignette, film grain, distortion, chroma/luma key, denoise, transform | P5-03 | Effects preview & apply to export pipeline | Done |
+| P6-02 | Transitions | Dissolve, dip black/white, zoom, slide, push, wipe, blur, glitch, film burn, light leak; duration/direction/easing | P5-03 | Transition block spans cut, previews & exports | Done |
+| P6-03 | Text, subtitles & motion graphics | Rich/vertical text, SRT/VTT import/export, typography/fill/stroke/shadow/glow, templates, shapes, stickers/SVG/WebP/GIF assets | P5-02 | `sample-captions.srt`/`.vtt` render properly with Unicode | Done |
+| P6-04 | Color grading & scopes | Exposure/contrast/highlights/shadows/whites/blacks/temp/tint/sat/vib, lift-gamma-gain wheels, RGB curves, `.cube` 3D LUT import/export, Histogram/Waveform/RGB Parade/Vectorscope, before/after split | P5-03 | Real-time grading & scopes respond to frame | Done |
+| P6-05 | Speed controls & compositing | Speed/reverse/freeze frame/ramp, blend modes, masks, adjustment layers, nested sequences; commit & push M6 | P6-01, P6-04 | Freeze/speed/reverse/LUT verified, pushed | Done |
 
 ## Phase 7 — Audio Studio
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |

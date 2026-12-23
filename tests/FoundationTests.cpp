@@ -1,8 +1,11 @@
+#include "color/ColorEngine.h"
 #include "core/CommandStack.h"
 #include "core/HardwareInfo.h"
 #include "core/Logger.h"
 #include "core/RationalTime.h"
+#include "effects/EffectRegistry.h"
 #include "media/MediaManager.h"
+#include "motion/SubtitleCodec.h"
 #include "playback/PlaybackController.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
@@ -517,6 +520,79 @@ private slots:
         QCOMPARE(pc.lastGradeUsedGpu(), false);
 
         db.close();
+    }
+
+    void testPhase6EffectsColorAndSubtitles() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+
+        // 1. EffectRegistry catalog & FFmpeg filter builder
+        EffectRegistry reg;
+        QVERIFY(reg.effectSpecs().size() >= 10);
+        QVERIFY(reg.transitionSpecs().size() >= 8);
+        QJsonArray stack;
+        stack.append(EffectRegistry::defaultEffectInstance(QStringLiteral("gaussian_blur")));
+        stack.append(EffectRegistry::defaultEffectInstance(QStringLiteral("vignette")));
+        QJsonObject disabled = EffectRegistry::defaultEffectInstance(QStringLiteral("flip_h"));
+        disabled.insert(QStringLiteral("enabled"), false);
+        stack.append(disabled);
+        const QStringList filters = EffectRegistry::buildFfmpegVideoFilters(stack);
+        QCOMPARE(filters.size(), 2);
+        QVERIFY(filters[0].startsWith(QStringLiteral("gblur=")));
+        QVERIFY(filters[1].startsWith(QStringLiteral("vignette=")));
+        QCOMPARE(EffectRegistry::ffmpegXfadeName(QStringLiteral("dip_black")), QStringLiteral("fadeblack"));
+
+        // 2. .cube 3D LUT generate / save / parse / apply + scopes
+        const CubeLut3D lut = ColorEngine::generatePresetLut(QStringLiteral("teal_orange"), 9);
+        QVERIFY(lut.isValid());
+        const QString lutPath = dir.filePath(QStringLiteral("test_teal.cube"));
+        QVERIFY(ColorEngine::saveCubeFile(lutPath, lut));
+        const CubeLut3D reloaded = ColorEngine::parseCubeFile(lutPath);
+        QVERIFY(reloaded.isValid());
+        QCOMPARE(reloaded.size, 9);
+
+        QImage testImg(32, 32, QImage::Format_RGBA8888);
+        testImg.fill(QColor(80, 120, 180));
+        ExtendedColorParams ep;
+        ep.vibrance = 0.3f;
+        const QImage graded = ColorEngine::applyGradeAndLutCpu(testImg, ep, &reloaded);
+        QVERIFY(!graded.isNull());
+        QVERIFY(graded.pixelColor(0, 0) != testImg.pixelColor(0, 0));
+
+        const QVariantMap scopes = ColorEngine::computeScopes(graded);
+        QCOMPARE(scopes.value(QStringLiteral("histL")).toList().size(), 64);
+        QVERIFY(!scopes.value(QStringLiteral("vectorscope")).toList().isEmpty());
+
+        // 3. SRT & VTT real Unicode (Bengali) parsing + round-trip export
+        const QString sampleDir = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media");
+        if (QDir(sampleDir).exists()) {
+            const auto srtCues = SubtitleCodec::parseFile(sampleDir + QStringLiteral("/sample-captions.srt"));
+            const auto vttCues = SubtitleCodec::parseFile(sampleDir + QStringLiteral("/sample-captions.vtt"));
+            QCOMPARE(srtCues.size(), 8);
+            QCOMPARE(vttCues.size(), 8);
+            QCOMPARE(srtCues[0].text, vttCues[0].text);
+            QVERIFY(srtCues[0].text.contains(QStringLiteral("নতুন")));
+
+            CommandStack cs;
+            TimelineModel tl(&cs);
+            SubtitleCodec sc;
+            QCOMPARE(sc.importToTimeline(&tl, sampleDir + QStringLiteral("/sample-captions.srt")), 8);
+            const QString outSrt = dir.filePath(QStringLiteral("out.srt"));
+            QVERIFY(sc.exportFromTimeline(&tl, outSrt, QStringLiteral("srt")));
+            QCOMPARE(SubtitleCodec::parseFile(outSrt).size(), 8);
+
+            // Verify FX stack & color persistence in clip JSON
+            const QString firstClipId = tl.selectedClipId();
+            QVERIFY(tl.addEffectToClip(firstClipId, EffectRegistry::defaultEffectInstance(QStringLiteral("sharpen")).toVariantMap()));
+            QVERIFY(tl.updateClipProperty(firstClipId, QStringLiteral("lutPath"), lutPath));
+            const QJsonObject saved = tl.toJson();
+            TimelineModel tl2(&cs);
+            tl2.loadFromJson(saved);
+            QCOMPARE(tl2.findClip(firstClipId).value(QStringLiteral("lutPath")).toString(), lutPath);
+            QCOMPARE(tl2.findClip(firstClipId).value(QStringLiteral("effects")).toList().size(), 1);
+            QVERIFY(tl2.resetClipColor(firstClipId));
+            QVERIFY(tl2.findClip(firstClipId).value(QStringLiteral("lutPath")).toString().isEmpty());
+        }
     }
 };
 

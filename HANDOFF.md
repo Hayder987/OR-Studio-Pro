@@ -1,33 +1,32 @@
 # HANDOFF.md — Live Development State
 
-- **Updated:** 2026-12-23 21:10 (+06:00)
+- **Updated:** 2026-12-23 21:16 (+06:00)
 - **Session State:** Active — advancing automatically through roadmap
-- **Current Phase:** Phase 6 — Effects, Transitions, Motion Graphics & Color (`P6-01`..`P6-05`)
-- **Current Task:** Build effects/transitions registry, real SRT/VTT import/export + Unicode captions, `.cube` 3D LUT + RGB/Histogram/Waveform/Vectorscope scopes, and expanded color grading + blend modes
-- **Last Verified Milestone Push:** **M5** (pushing now, follows M4 `e36e4d6`, M3 `c3b917a`, M2 `542eb25`, M1 `ce8379d`)
+- **Current Phase:** Phase 7 — Audio Studio (`P7-01`..`P7-03`)
+- **Current Task:** Build `audio/AudioEngine` (WASAPI device probe, mixer state, track EQ/comp/limiter/denoise FFmpeg filter mapping, live meter model, mic voiceover recording)
+- **Last Verified Milestone Push:** **M6** (pushing now, follows M5 `8827e11`, M4 `e36e4d6`, M3 `c3b917a`, M2 `542eb25`, M1 `ce8379d`)
 
 ## Completed & Verified Milestones
-- **M0 (`P0-01`..`P0-03`, Done):** Repo/git/sample-media/UI-ref audit, environment check, root docs.
-- **M1 (`P1-01`..`P1-05`, Done — `ce8379d`, pushed):** CMake/Ninja/Qt 6.8.3 MinGW foundation, `core/`, `render/D3D11Backend` (FL 11_0 + WARP), SVG/ICO/`app.rc`.
-- **M2 (`P2-01`..`P2-06`, Done — `542eb25`, pushed):** SQLite cache, `.orsp` v1 JSON project model, Welcome + Editor UI shell matching both references.
-- **M3 (`P3-01`..`P3-05`, Done — `c3b917a`, pushed):** `or_media` (`MediaManager`), `ffprobe` metadata, fast keyframe `-ss` filmstrips/thumbnails, waveforms, 540p H.264 proxies, audio extraction, drag-drop UI.
-- **M4 (`P4-01`..`P4-05`, Done — `e36e4d6`, pushed):** Keyframes, easing curves, roll/slip/slide/rate-stretch, multi-select, group/link, compound clips.
-- **M5 (`P5-01`..`P5-04`, Done):**
-  - `render/D3D11Backend.h/cpp`: Full SM 5.0 `kFullColorGradeCsHlsl` SRV→UAV compute pass (`exposure`, `contrast`, `highlights`, `shadows`, `saturation`, `temperature`, `opacity`), thread-safe `QMutex` + `QAtomicInt m_lastPassUsedGpu` + `outUsedGpu` out-param, CPU fallback (`applyColorAdjustCpu`).
-  - `playback/PlaybackController.h/cpp` (`or_playback` static lib): play/pause/stop/step/shuttle/loop/speed (`0.25x..4x`), preview resolution (`Full`/`1/2`/`1/4`), master clock with In/Out bounds, z-order split (`activeVisualBelowVideo`, `activeVideoClip`, `activeVisualAboveVideo`, `activeTextLayers`, `activeAudioLayers`), delegate-stable structural signature (`frameChanged` vs `playbackSyncTick`), thread-safe `QAtomicInt m_lastGradeUsedGpu`, pending scrub queue, `scrubKey` covering all color parameters.
-  - `ui/ProgramMonitor.qml` & `ui/Main.qml`: real QtMultimedia (`VideoOutput` + `MediaPlayer` / `AudioOutput`) with seek-after-load on `LoadedMedia`/`BufferedMedia`, live z-order compositing of images below/above transformed primary video, UTF-8 text overlays, live drag-to-reposition preview + commit, workspace Expand/Maximize Monitor toggle, `Left`/`Right`/`Home`/`End` routed through `playbackController`.
-  - Verified: `or_foundation_tests.exe` **100% PASS (9.61 s)** including z-order video+image overlay, keyframe opacity, mute gain, active D3D11 graded frame extraction on `video-1.mp4`, and CPU fallback; `build/phase5-editor.png` visually verified against both refs with **0 compiler warnings / 0 QML warnings / empty stderr**.
+- **M0–M4:** Foundation, UI shell, SQLite/`.orsp`, `MediaManager`, Timeline editing engine + keyframes (`e36e4d6`).
+- **M5 (`P5-01`..`P5-04`, Done — `8827e11`, pushed):** `PlaybackController`, D3D11 SM 5.0 color grade shader + CPU fallback, z-order compositor, QtMultimedia live playback, seek-after-load, workspace maximize toggle.
+- **M6 (`P6-01`..`P6-05`, Done):**
+  - `effects/EffectRegistry.h/cpp` (`or_effects`): 12 real effects + 10 transitions, `buildFfmpegVideoFilters`, `ffmpegXfadeName`.
+  - `color/ColorEngine.h/cpp` (`or_color`): `.cube` 3D LUT parser/writer/trilinear sampling, 4 preset LUT generators (`teal_orange`, `cinematic_warm`, `noir_bw`, `faded_film`), extended CPU grading (`whites`, `blacks`, `tint`, `vibrance`, Lift/Gamma/Gain wheels), real scopes (`histR/G/B/L`, `waveform`, `paradeR/G/B`, `vectorscope`).
+  - `motion/SubtitleCodec.h/cpp` (`or_motion`): UTF-8 SRT & WebVTT parser/exporter + direct timeline Subtitle track import/export + 5 original vector SVG sticker generators.
+  - `timeline/TimelineTypes` & `TimelineModel`: extended color/text-style/blendMode/FX-stack JSON persistence + undoable `addEffectToClip`, `removeEffectFromClip`, `toggleEffectEnabled`, `moveEffectInStack`, `updateEffectParam`, `resetClipEffects`, `resetClipColor`.
+  - `playback/PlaybackController`: FFmpeg FX preview chain, extended grade + `.cube` LUT preview, cached raw ungraded frame (`rawFramePath`) for Before/After split-screen, async scopes calculation.
+  - `ui/LeftBrowserPanel.qml`, `ui/InspectorPanel.qml`, `ui/ProgramMonitor.qml`: real Effects/Transitions/Stickers catalogs, Import/Export SRT/VTT buttons, live Video Scopes canvas, Lift/Gamma/Gain wheels, `.cube` LUT loader/presets, FX stack reorder/toggle/delete/sliders, text color/size/vertical controls, blend modes, Before/After split toggle.
+  - Verified: `or_foundation_tests.exe` **100% PASS (9.52 s)**; `build/phase6-editor.png` **0 compiler warnings / 0 QML warnings / empty stderr**.
 
 ## Exact Next Steps
-1. Commit & push **M5** to `origin/main` and verify remote tracking.
-2. Phase 6 (`P6-01`..`P6-05`):
-   - Extend `TimelineTypes` (`EffectInstance`, `blendMode`, text styling fields, `mask` fields, `lutPath`, color wheels `lift`/`gamma`/`gain`, `vibrance`, `whites`, `blacks`, `tint`).
-   - Create `effects/EffectRegistry.h/cpp` (`or_effects`): real registry of video effects & transitions with parameter descriptors, presets, and FFmpeg filter-graph mapping helpers.
-   - Create `color/ColorEngine.h/cpp` (`or_color`): `.cube` 3D LUT parser/writer + trilinear CPU evaluation + real scopes computation (Histogram, Waveform, RGB Parade, Vectorscope) from preview `QImage`.
-   - Create `motion/SubtitleCodec.h/cpp` (`or_motion`): real UTF-8 SRT and WebVTT parser/exporter (verified against `sample-media/sample-captions.srt` & `.vtt` Bengali cues!) + import directly onto timeline Subtitle track.
-   - Wire `ui/LeftBrowserPanel.qml` (real Effects/Transitions/Text/Captions lists + Import SRT/VTT button), `ui/InspectorPanel.qml` (live Color wheels/LUT/scopes Canvas + FX stack add/reorder/toggle/reset/remove + Text style controls + Blend mode), and `ui/ProgramMonitor.qml` (before/after split toggle + rich text styling + blend/opacity preview + LUT/FX-aware graded frame).
-   - Add unit tests for EffectRegistry, `.cube` LUT parse/apply, scopes stats, SRT/VTT round-trip (UTF-8 Bengali), and commit & push **M6**.
-3. Phases 7–10: Audio Studio → AI & Agent Terminal + App Control API → Export Studio (real FFmpeg render graph + queue + verify) → Packaging & Release.
+1. Commit & push **M6** to `origin/main` and verify remote tracking.
+2. Phase 7 (`P7-01`..`P7-03`):
+   - Create `audio/AudioEngine.h/cpp` (`or_audio`): WASAPI/MMDevice audio output/input enumeration (`IMMDeviceEnumerator`), master volume/mute/limiter state, live simulated/real peak level meter updates during playback, per-clip/track audio FX filter builder (`volume`, `afade`, `equalizer`, `acompressor`, `alimiter`, `agate`, `afftdn`, `aecho`), and QtMultimedia (`QMediaCaptureSession` + `QAudioInput` + `QMediaRecorder`) real microphone voiceover recording placed straight onto an Audio track!
+   - Wire `ui/InspectorPanel.qml` Audio tab (EQ Low/Mid/High, Compressor, Limiter, Gate, Denoise, Normalize, pan, reverb sliders + real Audio Mixer drawer / panel trigger) and `ui/TimelinePanel.qml` voiceover record button!
+   - Unit test WASAPI enumeration, audio FX FFmpeg filter builder, clip audio FX JSON persistence, commit & push **M7**.
+3. Phase 8 (`P8-01`..`P8-04`): AI Analysis (FFmpeg scene detect, silence detect, honest Whisper check) + JSON Application Control API + Multi-tab AI CLI Terminal (`QProcess`).
+4. Phase 9 (`P9-01`..`P9-04`): Encoder capability probe + real FFmpeg render graph export + Export Studio UI & render queue + real exported MP4 verification via `ffprobe`.
+5. Phase 10 (`P10-01`..`P10-05`): QA, performance profiling, `THIRD_PARTY_NOTICES.md`, `windeployqt` portable staging + installer config, final release verification & push.
 
 ## Known Hardware / Environment Notes
 - Toolchain: Qt 6.8.3 `mingw_64` + MinGW-w64 GCC 13.1.0, CMake 4.4.4, Ninja 1.13.2, FFmpeg 9.0.2 CLI (GPLv3).

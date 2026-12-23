@@ -126,6 +126,16 @@ public:
     Q_INVOKABLE QStringList duplicateSelectedClips();
     Q_INVOKABLE bool updateClipProperty(const QString& clipId, const QString& key, const QVariant& value);
 
+    // Effects stack & color reset
+    Q_INVOKABLE bool addEffectToClip(const QString& clipId, const QVariantMap& effectInstance);
+    Q_INVOKABLE bool removeEffectFromClip(const QString& clipId, const QString& instanceId);
+    Q_INVOKABLE bool toggleEffectEnabled(const QString& clipId, const QString& instanceId);
+    Q_INVOKABLE bool moveEffectInStack(const QString& clipId, const QString& instanceId, int delta);
+    Q_INVOKABLE bool updateEffectParam(const QString& clipId, const QString& instanceId,
+                                       const QString& paramKey, double value);
+    Q_INVOKABLE bool resetClipEffects(const QString& clipId);
+    Q_INVOKABLE bool resetClipColor(const QString& clipId);
+
     // Group / Link / Compound
     Q_INVOKABLE QString groupSelectedClips();
     Q_INVOKABLE void ungroupSelectedClips();

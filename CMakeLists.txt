@@ -103,13 +103,37 @@ add_library(or_media STATIC
 target_include_directories(or_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(or_media PUBLIC or_core or_storage or_timeline or_project Qt6::Core Qt6::Concurrent)
 
+# --- effects library ---
+add_library(or_effects STATIC
+    effects/EffectRegistry.h
+    effects/EffectRegistry.cpp
+)
+target_include_directories(or_effects PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_effects PUBLIC or_core Qt6::Core)
+
+# --- color library ---
+add_library(or_color STATIC
+    color/ColorEngine.h
+    color/ColorEngine.cpp
+)
+target_include_directories(or_color PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_color PUBLIC or_core or_media Qt6::Core Qt6::Gui)
+
+# --- motion library ---
+add_library(or_motion STATIC
+    motion/SubtitleCodec.h
+    motion/SubtitleCodec.cpp
+)
+target_include_directories(or_motion PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_motion PUBLIC or_core or_timeline or_media Qt6::Core)
+
 # --- playback library ---
 add_library(or_playback STATIC
     playback/PlaybackController.h
     playback/PlaybackController.cpp
 )
 target_include_directories(or_playback PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(or_playback PUBLIC or_core or_render or_timeline or_project or_media Qt6::Core Qt6::Gui Qt6::Concurrent)
+target_link_libraries(or_playback PUBLIC or_core or_render or_timeline or_project or_media or_effects or_color Qt6::Core Qt6::Gui Qt6::Concurrent)
 
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
@@ -131,6 +155,9 @@ target_link_libraries(ORStudioPro PRIVATE
     or_timeline
     or_project
     or_media
+    or_effects
+    or_color
+    or_motion
     or_playback
     Qt6::Core
     Qt6::Gui
@@ -168,6 +195,9 @@ target_link_libraries(or_foundation_tests PRIVATE
     or_timeline
     or_project
     or_media
+    or_effects
+    or_color
+    or_motion
     or_playback
     Qt6::Core
     Qt6::Gui

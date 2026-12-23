@@ -13,6 +13,8 @@ Rectangle {
     property bool showGuides: false
     property bool cropHandlesVisible: true
     property bool isMaximized: false
+    property bool beforeAfterSplit: false
+    property real splitPosition: 0.5
     property real dragDx: 0
     property real dragDy: 0
     property int pendingVideoSeekMs: -1
@@ -169,6 +171,13 @@ Rectangle {
 
             ToolButton {
                 implicitWidth: 26; implicitHeight: 26
+                ToolTip.visible: hovered; ToolTip.text: "Toggle Before / After color split"
+                onClicked: monitor.beforeAfterSplit = !monitor.beforeAfterSplit
+                background: Rectangle { radius: 4; color: monitor.beforeAfterSplit ? Theme.accentSubtle : (parent.hovered ? Theme.bgHover : "transparent") }
+                contentItem: OrIcon { name: "split"; color: monitor.beforeAfterSplit ? Theme.accentHover : Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
+            }
+            ToolButton {
+                implicitWidth: 26; implicitHeight: 26
                 ToolTip.visible: hovered; ToolTip.text: "Toggle safe-area guides"
                 onClicked: monitor.showGuides = !monitor.showGuides
                 background: Rectangle { radius: 4; color: monitor.showGuides ? Theme.accentSubtle : (parent.hovered ? Theme.bgHover : "transparent") }
@@ -295,6 +304,31 @@ Rectangle {
                         cache: false
                     }
 
+                    // Before/After ungraded left half when split comparison is enabled
+                    Item {
+                        visible: monitor.beforeAfterSplit && !playbackController.playing && playbackController.rawFramePath !== ""
+                        anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                        width: parent.width * monitor.splitPosition
+                        clip: true
+                        Image {
+                            width: canvasFrame.width; height: canvasFrame.height
+                            source: playbackController.rawFramePath !== "" ? monitor.fileUrlFromPath(playbackController.rawFramePath) : ""
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            cache: false
+                        }
+                        Label {
+                            anchors.left: parent.left; anchors.bottom: parent.bottom; anchors.margins: 8
+                            text: "BEFORE"; color: "#FFFFFF"; font.pixelSize: 9; font.weight: Font.Bold
+                        }
+                    }
+                    Rectangle {
+                        visible: monitor.beforeAfterSplit && !playbackController.playing
+                        x: parent.width * monitor.splitPosition - 1
+                        anchors.top: parent.top; anchors.bottom: parent.bottom
+                        width: 2; color: Theme.accentHover
+                    }
+
                     VideoOutput {
                         id: videoOutputItem
                         anchors.fill: parent
@@ -360,14 +394,18 @@ Rectangle {
                         required property int index
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: parent.height * (0.09 + index * 0.08)
-                        text: modelData.textContent || modelData.name
+                        anchors.bottomMargin: parent.height * (0.09 + index * 0.09)
+                        text: {
+                            var raw = modelData.textContent || modelData.name || "";
+                            return modelData.textVertical ? raw.split("").join("\n") : raw;
+                        }
+                        horizontalAlignment: Text.AlignHCenter
                         opacity: modelData.evalOpacity !== undefined ? modelData.evalOpacity : 1.0
-                        color: "#FFFFFF"
-                        font.pixelSize: Math.max(14, canvasFrame.height * 0.052)
+                        color: modelData.textColor || "#FFFFFF"
+                        font.pixelSize: Math.max(12, Math.round((modelData.textFontSize || 48) * (canvasFrame.height / Math.max(1, projectModel.height)) * 1.15))
                         font.weight: Font.Bold
                         style: Text.Outline
-                        styleColor: "#DD000000"
+                        styleColor: modelData.textStrokeColor || "#DD000000"
                     }
                 }
 

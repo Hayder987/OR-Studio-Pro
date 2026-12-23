@@ -111,6 +111,30 @@ Rectangle {
         }
     }
 
+    FileDialog {
+        id: importSubDlg
+        title: "Import Subtitles (SRT / VTT)"
+        fileMode: FileDialog.OpenFile
+        nameFilters: ["Subtitle Files (*.srt *.vtt)", "All Files (*)"]
+        onAccepted: {
+            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
+            if (p !== "") subtitleCodec.importToTimeline(timelineModel, p);
+        }
+    }
+
+    FileDialog {
+        id: exportSubDlg
+        title: "Export Subtitles (SRT / VTT)"
+        fileMode: FileDialog.SaveFile
+        defaultSuffix: "srt"
+        nameFilters: ["SubRip (*.srt)", "WebVTT (*.vtt)"]
+        onAccepted: {
+            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
+            var fmt = p.toLowerCase().endsWith(".vtt") ? "vtt" : "srt";
+            if (p !== "") subtitleCodec.exportFromTimeline(timelineModel, p, fmt);
+        }
+    }
+
     Dialog {
         id: newBinDlg
         title: "New Media Bin"
@@ -414,38 +438,137 @@ Rectangle {
             }
         }
 
-        ColumnLayout {
+        // Transitions catalog (all registered transitions)
+        ScrollView {
             visible: browser.activeCategory === "transitions"
             Layout.fillWidth: true
-            spacing: 6
-            Button {
-                Layout.fillWidth: true
-                implicitHeight: 40
-                onClicked: browser.addTransitionRequested()
-                background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: Theme.border; border.width: 1 }
-                contentItem: RowLayout {
-                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
-                    OrIcon { name: "transitions"; color: Theme.accentHover; width: 14; height: 14 }
-                    Label { text: "Cross Dissolve"; color: Theme.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                    Label { text: "Apply"; color: Theme.accentHover; font.pixelSize: 10 }
+            Layout.fillHeight: true
+            clip: true
+            ColumnLayout {
+                width: parent.width - 4
+                spacing: 5
+                Label {
+                    text: "Select a clip on the timeline, then click a transition to place it across the cut."
+                    color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
                 }
-            }
-            Label {
-                text: "Additional GPU transitions arrive in Phase 6."
-                color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                Repeater {
+                    model: effectRegistry.transitions
+                    Button {
+                        required property var modelData
+                        Layout.fillWidth: true; implicitHeight: 42
+                        onClicked: timelineModel.addTransitionAtSelectedCut(modelData.id, modelData.name, modelData.defaultDurationSec)
+                        background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: parent.hovered ? Theme.accent : Theme.border; border.width: 1 }
+                        contentItem: RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; spacing: 8
+                            OrIcon { name: "transitions"; color: Theme.accentHover; width: 13; height: 13 }
+                            ColumnLayout {
+                                spacing: 0; Layout.fillWidth: true
+                                Label { text: modelData.name; color: Theme.textPrimary; font.pixelSize: 11; font.weight: Font.Medium }
+                                Label { text: modelData.description; color: Theme.textMuted; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                            }
+                            Label { text: "Apply"; color: Theme.accentHover; font.pixelSize: 9 }
+                        }
+                    }
+                }
             }
         }
 
-        // Phase placeholders communicated honestly for Effects / Stickers
-        Label {
-            visible: browser.activeCategory === "effects" || browser.activeCategory === "stickers"
-            text: browser.activeCategory === "effects"
-                  ? "Effects catalog & D3D11 shader stack are scheduled for Phase 6."
-                  : "Stickers & SVG/WebP/GIF asset studio are scheduled for Phase 6."
-            color: Theme.textSecondary
-            font.pixelSize: 11
-            wrapMode: Text.WordWrap
+        // Effects catalog (all registered effects)
+        ScrollView {
+            visible: browser.activeCategory === "effects"
             Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            ColumnLayout {
+                width: parent.width - 4
+                spacing: 5
+                Label {
+                    text: timelineModel.selectedClipId !== ""
+                          ? "Click any effect to append it to the selected clip's FX stack."
+                          : "Select a video or image clip on the timeline to apply effects."
+                    color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+                Repeater {
+                    model: effectRegistry.effects
+                    Button {
+                        required property var modelData
+                        enabled: timelineModel.selectedClipId !== ""
+                        Layout.fillWidth: true; implicitHeight: 42
+                        onClicked: {
+                            var inst = effectRegistry.defaultEffectInstanceVariant(modelData.id);
+                            timelineModel.addEffectToClip(timelineModel.selectedClipId, inst);
+                        }
+                        background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: parent.hovered ? Theme.accent : Theme.border; border.width: 1 }
+                        contentItem: RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 9; anchors.rightMargin: 9; spacing: 8
+                            OrIcon { name: "effects"; color: Theme.accentHover; width: 13; height: 13 }
+                            ColumnLayout {
+                                spacing: 0; Layout.fillWidth: true
+                                Label { text: modelData.name; color: Theme.textPrimary; font.pixelSize: 11; font.weight: Font.Medium }
+                                Label { text: modelData.category + " · " + modelData.description; color: Theme.textMuted; font.pixelSize: 9; elide: Text.ElideRight; Layout.fillWidth: true }
+                            }
+                            Label { text: "+ FX"; color: parent.parent.enabled ? Theme.accentHover : Theme.textMuted; font.pixelSize: 9; font.weight: Font.Bold }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Stickers & SVG shapes catalog
+        ColumnLayout {
+            visible: browser.activeCategory === "stickers"
+            Layout.fillWidth: true
+            spacing: 6
+            Label {
+                text: "Original vector SVG graphics added directly to the overlay track."
+                color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
+            }
+            Repeater {
+                model: subtitleCodec.stickerPresets
+                Button {
+                    required property var modelData
+                    Layout.fillWidth: true; implicitHeight: 38
+                    onClicked: {
+                        var svgPath = subtitleCodec.generateStickerSvg(modelData.id);
+                        if (svgPath !== "") {
+                            var trkId = timelineModel.firstTrackIdByKind("image");
+                            timelineModel.addClip(trkId, {
+                                name: modelData.name,
+                                kind: "image",
+                                sourcePath: svgPath,
+                                startTicks: timelineModel.playheadTicks,
+                                durationTicks: 240000
+                            });
+                        }
+                    }
+                    background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: parent.hovered ? Theme.accent : Theme.border; border.width: 1 }
+                    contentItem: RowLayout {
+                        anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                        OrIcon { name: "stickers"; color: "#FBBF24"; width: 13; height: 13 }
+                        Label { text: modelData.name; color: Theme.textPrimary; font.pixelSize: 11; Layout.fillWidth: true }
+                        Label { text: "+ Add"; color: Theme.accentHover; font.pixelSize: 10 }
+                    }
+                }
+            }
+        }
+
+        // Subtitle import/export quick row inside Captions view
+        RowLayout {
+            visible: browser.activeCategory === "captions"
+            Layout.fillWidth: true
+            spacing: 6
+            Button {
+                Layout.fillWidth: true; implicitHeight: 26
+                onClicked: importSubDlg.open()
+                background: Rectangle { radius: Theme.radiusSm; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
+                contentItem: Label { text: "Import SRT/VTT → Timeline"; color: Theme.accentHover; font.pixelSize: 9; font.weight: Font.DemiBold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            }
+            Button {
+                implicitHeight: 26; leftPadding: 8; rightPadding: 8
+                onClicked: exportSubDlg.open()
+                background: Rectangle { radius: Theme.radiusSm; color: Theme.bgRaised; border.color: Theme.borderStrong; border.width: 1 }
+                contentItem: Label { text: "Export"; color: Theme.textSecondary; font.pixelSize: 9; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            }
         }
 
         // Media thumbnail grid / list

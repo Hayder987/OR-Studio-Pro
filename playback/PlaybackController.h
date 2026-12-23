@@ -33,7 +33,10 @@ class PlaybackController : public QObject {
     Q_PROPERTY(QVariantList activeTextLayers READ activeTextLayers NOTIFY frameChanged)
     Q_PROPERTY(QVariantList activeAudioLayers READ activeAudioLayers NOTIFY frameChanged)
     Q_PROPERTY(QString scrubFramePath READ scrubFramePath NOTIFY scrubFrameChanged)
+    Q_PROPERTY(QString rawFramePath READ rawFramePath NOTIFY scrubFrameChanged)
     Q_PROPERTY(bool lastGradeUsedGpu READ lastGradeUsedGpu NOTIFY scrubFrameChanged)
+    Q_PROPERTY(bool scopesEnabled READ scopesEnabled WRITE setScopesEnabled NOTIFY scopesChanged)
+    Q_PROPERTY(QVariantMap liveScopes READ liveScopes NOTIFY scopesChanged)
 
 public:
     explicit PlaybackController(TimelineModel* timeline, ProjectModel* project,
@@ -62,7 +65,11 @@ public:
     QVariantList activeTextLayers() const { return m_activeTextLayers; }
     QVariantList activeAudioLayers() const { return m_activeAudioLayers; }
     QString scrubFramePath() const { return m_scrubFramePath; }
+    QString rawFramePath() const { return m_rawFramePath; }
     bool lastGradeUsedGpu() const { return m_lastGradeUsedGpu.loadAcquire() != 0; }
+    bool scopesEnabled() const { return m_scopesEnabled; }
+    void setScopesEnabled(bool enabled);
+    QVariantMap liveScopes() const { return m_liveScopes; }
 
     Q_INVOKABLE void play();
     Q_INVOKABLE void pause();
@@ -84,6 +91,7 @@ signals:
     void frameChanged();
     void playbackSyncTick();
     void scrubFrameChanged();
+    void scopesChanged();
 
 private:
     void onTick();
@@ -121,8 +129,11 @@ private:
     QString m_lastLayerSignature;
 
     QString m_scrubFramePath;
+    QString m_rawFramePath;
     QString m_lastScrubKey;
     QAtomicInt m_lastGradeUsedGpu{0};
+    bool m_scopesEnabled = false;
+    QVariantMap m_liveScopes;
     QAtomicInt m_decodeInFlight{0};
     bool m_pendingScrub = false;
     QAtomicInt m_shuttingDown{0};

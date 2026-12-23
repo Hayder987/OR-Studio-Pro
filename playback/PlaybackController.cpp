@@ -1,12 +1,15 @@
 #include "playback/PlaybackController.h"
+#include "color/ColorEngine.h"
 #include "core/Logger.h"
 #include "core/RationalTime.h"
+#include "effects/EffectRegistry.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
+#include <QJsonArray>
 #include <QPointer>
 #include <QProcess>
 #include <QThread>
@@ -80,6 +83,16 @@ void PlaybackController::setPreviewRes(const QString& res) {
     m_lastScrubKey.clear();
     emit previewChanged();
     scheduleScrubFrame();
+}
+
+void PlaybackController::setScopesEnabled(bool enabled) {
+    if (m_scopesEnabled == enabled) return;
+    m_scopesEnabled = enabled;
+    if (m_scopesEnabled && !m_scrubFramePath.isEmpty()) {
+        QImage img(m_scrubFramePath);
+        if (!img.isNull()) m_liveScopes = ColorEngine::computeScopes(img);
+    }
+    emit scopesChanged();
 }
 
 void PlaybackController::play() {
@@ -308,17 +321,29 @@ void PlaybackController::refreshLayers() {
                         .arg(m.value(QStringLiteral("evalExposure")).toDouble(), 0, 'f', 2)
                         .arg(m.value(QStringLiteral("evalContrast")).toDouble(), 0, 'f', 2)
                         .arg(m.value(QStringLiteral("evalSaturation")).toDouble(), 0, 'f', 2);
-        sigParts << QStringLiteral("C:%1:%2:%3")
+        sigParts << QStringLiteral("C:%1:%2:%3:%4:%5:%6:%7:%8:%9:%10")
                         .arg(m.value(QStringLiteral("highlights")).toDouble(), 0, 'f', 2)
                         .arg(m.value(QStringLiteral("shadows")).toDouble(), 0, 'f', 2)
-                        .arg(m.value(QStringLiteral("temperature")).toDouble(), 0, 'f', 2);
+                        .arg(m.value(QStringLiteral("whites")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("blacks")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("temperature")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("tint")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("vibrance")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("liftR")).toDouble() + m.value(QStringLiteral("liftG")).toDouble() + m.value(QStringLiteral("liftB")).toDouble()
+                             + m.value(QStringLiteral("gammaR")).toDouble() + m.value(QStringLiteral("gammaG")).toDouble() + m.value(QStringLiteral("gammaB")).toDouble()
+                             + m.value(QStringLiteral("gainR")).toDouble() + m.value(QStringLiteral("gainG")).toDouble() + m.value(QStringLiteral("gainB")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("lutPath")).toString(),
+                             EffectRegistry::buildFfmpegVideoFilters(QJsonArray::fromVariantList(m.value(QStringLiteral("effects")).toList())).join(QLatin1Char(',')));
     }
     for (const auto& tx : nextTexts) {
         const QVariantMap m = tx.toMap();
-        sigParts << QStringLiteral("T:%1:%2:%3")
+        sigParts << QStringLiteral("T:%1:%2:%3:%4:%5:%6")
                         .arg(m.value(QStringLiteral("id")).toString(),
                              m.value(QStringLiteral("textContent")).toString())
-                        .arg(m.value(QStringLiteral("evalOpacity")).toDouble(), 0, 'f', 3);
+                        .arg(m.value(QStringLiteral("evalOpacity")).toDouble(), 0, 'f', 3)
+                        .arg(m.value(QStringLiteral("textColor")).toString())
+                        .arg(m.value(QStringLiteral("textFontSize")).toInt())
+                        .arg(m.value(QStringLiteral("textVertical")).toBool() ? 1 : 0);
     }
     for (const auto& au : nextAudios) {
         const QVariantMap m = au.toMap();
@@ -364,17 +389,41 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
     const float con = static_cast<float>(clipParams.value(QStringLiteral("evalContrast"), clipParams.value(QStringLiteral("contrast"), 1.0)).toDouble());
     const float hi = static_cast<float>(clipParams.value(QStringLiteral("highlights"), 0.0).toDouble());
     const float sh = static_cast<float>(clipParams.value(QStringLiteral("shadows"), 0.0).toDouble());
+    const float wht = static_cast<float>(clipParams.value(QStringLiteral("whites"), 0.0).toDouble());
+    const float blk = static_cast<float>(clipParams.value(QStringLiteral("blacks"), 0.0).toDouble());
     const float sat = static_cast<float>(clipParams.value(QStringLiteral("evalSaturation"), clipParams.value(QStringLiteral("saturation"), 1.0)).toDouble());
+    const float vib = static_cast<float>(clipParams.value(QStringLiteral("vibrance"), 0.0).toDouble());
     const float temp = static_cast<float>(clipParams.value(QStringLiteral("temperature"), 0.0).toDouble());
-    const float opac = static_cast<float>(clipParams.value(QStringLiteral("evalOpacity"), clipParams.value(QStringLiteral("opacity"), 1.0)).toDouble());
+    const float tint = static_cast<float>(clipParams.value(QStringLiteral("tint"), 0.0).toDouble());
+    const float liftR = static_cast<float>(clipParams.value(QStringLiteral("liftR"), 0.0).toDouble());
+    const float liftG = static_cast<float>(clipParams.value(QStringLiteral("liftG"), 0.0).toDouble());
+    const float liftB = static_cast<float>(clipParams.value(QStringLiteral("liftB"), 0.0).toDouble());
+    const float gammaR = static_cast<float>(clipParams.value(QStringLiteral("gammaR"), 0.0).toDouble());
+    const float gammaG = static_cast<float>(clipParams.value(QStringLiteral("gammaG"), 0.0).toDouble());
+    const float gammaB = static_cast<float>(clipParams.value(QStringLiteral("gammaB"), 0.0).toDouble());
+    const float gainR = static_cast<float>(clipParams.value(QStringLiteral("gainR"), 0.0).toDouble());
+    const float gainG = static_cast<float>(clipParams.value(QStringLiteral("gainG"), 0.0).toDouble());
+    const float gainB = static_cast<float>(clipParams.value(QStringLiteral("gainB"), 0.0).toDouble());
+    const QString lutPath = clipParams.value(QStringLiteral("lutPath")).toString();
 
-    const QString keyRaw = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10")
-                               .arg(sourcePath)
-                               .arg(isImage ? 0.0 : sourceSec, 0, 'f', 2)
-                               .arg(targetWidth)
+    const QJsonArray fxArr = QJsonArray::fromVariantList(clipParams.value(QStringLiteral("effects")).toList());
+    const QStringList fxFilters = EffectRegistry::buildFfmpegVideoFilters(fxArr);
+    const QString fxJoined = fxFilters.join(QLatin1Char(','));
+
+    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(sourcePath).arg(isImage ? 0.0 : sourceSec, 0, 'f', 2).arg(targetWidth);
+    const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+    const QString cachedRawPath = cacheDir + QStringLiteral("/raw_%1.jpg").arg(rawHash);
+
+    const QString keyRaw = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15|%16|%17|%18")
+                               .arg(rawKeyRaw, lutPath, fxJoined)
                                .arg(exp, 0, 'f', 2).arg(con, 0, 'f', 2)
                                .arg(hi, 0, 'f', 2).arg(sh, 0, 'f', 2)
-                               .arg(sat, 0, 'f', 2).arg(temp, 0, 'f', 2).arg(opac, 0, 'f', 2);
+                               .arg(wht, 0, 'f', 2).arg(blk, 0, 'f', 2)
+                               .arg(sat, 0, 'f', 2).arg(vib, 0, 'f', 2)
+                               .arg(temp, 0, 'f', 2).arg(tint, 0, 'f', 2)
+                               .arg(liftR + liftG + liftB, 0, 'f', 2)
+                               .arg(gammaR + gammaG + gammaB, 0, 'f', 2)
+                               .arg(gainR + gainG + gainB, 0, 'f', 2);
     const QString hash = QString::fromLatin1(QCryptographicHash::hash(keyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
     const QString outPath = cacheDir + QStringLiteral("/prv_%1.png").arg(hash);
     if (QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 0) {
@@ -382,35 +431,72 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
     }
 
     QImage img;
-    if (isImage && !sourcePath.toLower().endsWith(QStringLiteral(".avif"))) {
+    if (isImage && fxJoined.isEmpty() && !sourcePath.toLower().endsWith(QStringLiteral(".avif"))) {
         img.load(sourcePath);
         if (!img.isNull() && img.width() > targetWidth) {
             img = img.scaledToWidth(targetWidth, Qt::SmoothTransformation);
         }
     } else if (!m_ffmpegPath.isEmpty()) {
-        const QString rawPath = cacheDir + QStringLiteral("/raw_%1.jpg").arg(hash);
-        QStringList args = {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error")};
-        if (!isImage) {
-            args << QStringLiteral("-ss") << QString::number(std::max(0.0, sourceSec), 'f', 3);
+        // Keep ungraded raw frame cached for instant Before/After split-screen comparison
+        if (!QFileInfo::exists(cachedRawPath) || QFileInfo(cachedRawPath).size() == 0) {
+            QStringList rawArgs = {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error")};
+            if (!isImage) rawArgs << QStringLiteral("-ss") << QString::number(std::max(0.0, sourceSec), 'f', 3);
+            rawArgs << QStringLiteral("-i") << sourcePath
+                    << QStringLiteral("-frames:v") << QStringLiteral("1")
+                    << QStringLiteral("-vf") << QStringLiteral("scale=%1:-2").arg(std::max(160, targetWidth))
+                    << QStringLiteral("-q:v") << QStringLiteral("3")
+                    << cachedRawPath;
+            QProcess rp;
+            rp.start(m_ffmpegPath, rawArgs);
+            rp.waitForFinished(8000);
         }
-        args << QStringLiteral("-i") << sourcePath
-             << QStringLiteral("-frames:v") << QStringLiteral("1")
-             << QStringLiteral("-vf") << QStringLiteral("scale=%1:-2").arg(std::max(160, targetWidth))
-             << QStringLiteral("-q:v") << QStringLiteral("3")
-             << rawPath;
-        QProcess proc;
-        proc.start(m_ffmpegPath, args);
-        if (proc.waitForFinished(8000) && proc.exitCode() == 0 && QFileInfo::exists(rawPath)) {
-            img.load(rawPath);
-            QFile::remove(rawPath);
+
+        if (fxJoined.isEmpty() && QFileInfo::exists(cachedRawPath)) {
+            img.load(cachedRawPath);
+        } else {
+            const QString fxTmp = cacheDir + QStringLiteral("/fx_%1.jpg").arg(hash);
+            QString vf = QStringLiteral("scale=%1:-2").arg(std::max(160, targetWidth));
+            if (!fxJoined.isEmpty()) vf += QLatin1Char(',') + fxJoined;
+            QStringList args = {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error")};
+            if (!isImage) args << QStringLiteral("-ss") << QString::number(std::max(0.0, sourceSec), 'f', 3);
+            args << QStringLiteral("-i") << sourcePath
+                 << QStringLiteral("-frames:v") << QStringLiteral("1")
+                 << QStringLiteral("-vf") << vf
+                 << QStringLiteral("-q:v") << QStringLiteral("3")
+                 << fxTmp;
+            QProcess proc;
+            proc.start(m_ffmpegPath, args);
+            if (proc.waitForFinished(8000) && proc.exitCode() == 0 && QFileInfo::exists(fxTmp)) {
+                img.load(fxTmp);
+                QFile::remove(fxTmp);
+            }
         }
     }
     if (img.isNull()) return {};
 
-    D3D11Backend::ColorAdjustParams params{exp, con, hi, sh, sat, temp, 1.0f};
+    const bool needsExtended = std::abs(wht) > 1e-3f || std::abs(blk) > 1e-3f || std::abs(tint) > 1e-3f ||
+                               std::abs(vib) > 1e-3f || std::abs(liftR) > 1e-3f || std::abs(liftG) > 1e-3f ||
+                               std::abs(liftB) > 1e-3f || std::abs(gammaR) > 1e-3f || std::abs(gammaG) > 1e-3f ||
+                               std::abs(gammaB) > 1e-3f || std::abs(gainR) > 1e-3f || std::abs(gainG) > 1e-3f ||
+                               std::abs(gainB) > 1e-3f || !lutPath.isEmpty();
+
+    QImage finalImg;
     bool usedGpu = false;
-    QImage finalImg = m_render ? m_render->applyColorAdjust(img, params, false, &usedGpu)
-                               : D3D11Backend::applyColorAdjustCpu(img, params);
+    if (needsExtended) {
+        ExtendedColorParams ep;
+        ep.exposure = exp; ep.contrast = con; ep.highlights = hi; ep.shadows = sh;
+        ep.whites = wht; ep.blacks = blk; ep.temperature = temp; ep.tint = tint;
+        ep.saturation = sat; ep.vibrance = vib;
+        ep.liftR = liftR; ep.liftG = liftG; ep.liftB = liftB;
+        ep.gammaR = gammaR; ep.gammaG = gammaG; ep.gammaB = gammaB;
+        ep.gainR = gainR; ep.gainG = gainG; ep.gainB = gainB;
+        CubeLut3D lut = lutPath.isEmpty() ? CubeLut3D{} : ColorEngine::parseCubeFile(lutPath);
+        finalImg = ColorEngine::applyGradeAndLutCpu(img, ep, lut.isValid() ? &lut : nullptr);
+    } else {
+        D3D11Backend::ColorAdjustParams params{exp, con, hi, sh, sat, temp, 1.0f};
+        finalImg = m_render ? m_render->applyColorAdjust(img, params, false, &usedGpu)
+                            : D3D11Backend::applyColorAdjustCpu(img, params);
+    }
     m_lastGradeUsedGpu.storeRelease(usedGpu ? 1 : 0);
     if (!finalImg.save(outPath, "PNG")) return {};
     return outPath;
@@ -429,7 +515,9 @@ void PlaybackController::scheduleScrubFrame() {
     const QString srcPath = m_activeVideoClip.value(QStringLiteral("playbackPath")).toString();
     const double srcSec = m_activeVideoClip.value(QStringLiteral("sourceSec")).toDouble();
     const int targetW = std::max(240, static_cast<int>(std::llround(960.0 * m_previewScale)));
-    const QString scrubKey = QStringLiteral("%1@%2w%3e%4c%5h%6sh%7s%8t%9")
+    const QJsonArray fxArr = QJsonArray::fromVariantList(m_activeVideoClip.value(QStringLiteral("effects")).toList());
+    const QString fxSig = EffectRegistry::buildFfmpegVideoFilters(fxArr).join(QLatin1Char(','));
+    const QString scrubKey = QStringLiteral("%1@%2w%3e%4c%5h%6sh%7wt%8bk%9s%10v%11t%12tn%13l%14g%15gn%16lut%17fx%18")
                                  .arg(srcPath)
                                  .arg(srcSec, 0, 'f', 1)
                                  .arg(targetW)
@@ -437,8 +525,16 @@ void PlaybackController::scheduleScrubFrame() {
                                  .arg(m_activeVideoClip.value(QStringLiteral("evalContrast")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("highlights")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("shadows")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("whites")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("blacks")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("evalSaturation")).toDouble(), 0, 'f', 2)
-                                 .arg(m_activeVideoClip.value(QStringLiteral("temperature")).toDouble(), 0, 'f', 2);
+                                 .arg(m_activeVideoClip.value(QStringLiteral("vibrance")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("temperature")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("tint")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("liftR")).toDouble() + m_activeVideoClip.value(QStringLiteral("liftG")).toDouble() + m_activeVideoClip.value(QStringLiteral("liftB")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("gammaR")).toDouble() + m_activeVideoClip.value(QStringLiteral("gammaG")).toDouble() + m_activeVideoClip.value(QStringLiteral("gammaB")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("gainR")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainG")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainB")).toDouble(), 0, 'f', 2)
+                                 .arg(m_activeVideoClip.value(QStringLiteral("lutPath")).toString(), fxSig);
     if (scrubKey == m_lastScrubKey) {
         return;
     }
@@ -449,18 +545,39 @@ void PlaybackController::scheduleScrubFrame() {
     m_pendingScrub = false;
     m_lastScrubKey = scrubKey;
 
+    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(srcPath).arg(srcSec, 0, 'f', 2).arg(targetW);
+    const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+    const QString rawPathExpected = MediaManager::cacheBaseDir() + QStringLiteral("/preview/raw_%1.jpg").arg(rawHash);
+
     const QVariantMap clipCopy = m_activeVideoClip;
+    const bool wantScopes = m_scopesEnabled;
     QPointer<PlaybackController> self(this);
     m_decodeInFlight.storeRelease(1);
-    (void)QtConcurrent::run([self, srcPath, srcSec, clipCopy, targetW]() {
+    (void)QtConcurrent::run([self, srcPath, srcSec, clipCopy, targetW, rawPathExpected, wantScopes]() {
         if (!self || self->m_shuttingDown.loadAcquire()) return;
         const QString out = self->extractGradedFrameSync(srcPath, srcSec, clipCopy, targetW);
-        QMetaObject::invokeMethod(self.data(), [self, out]() {
+        QVariantMap scopes;
+        if (wantScopes && !out.isEmpty()) {
+            QImage img(out);
+            if (!img.isNull()) scopes = ColorEngine::computeScopes(img);
+        }
+        QMetaObject::invokeMethod(self.data(), [self, out, rawPathExpected, scopes, wantScopes]() {
             if (!self) return;
             self->m_decodeInFlight.storeRelease(0);
+            bool changed = false;
             if (!out.isEmpty() && self->m_scrubFramePath != out) {
                 self->m_scrubFramePath = out;
-                emit self->scrubFrameChanged();
+                changed = true;
+            }
+            const QString rawOut = QFileInfo::exists(rawPathExpected) ? rawPathExpected : out;
+            if (!rawOut.isEmpty() && self->m_rawFramePath != rawOut) {
+                self->m_rawFramePath = rawOut;
+                changed = true;
+            }
+            if (changed) emit self->scrubFrameChanged();
+            if (wantScopes && !scopes.isEmpty()) {
+                self->m_liveScopes = scopes;
+                emit self->scopesChanged();
             }
             if (self->m_pendingScrub && !self->m_playing) {
                 self->m_pendingScrub = false;

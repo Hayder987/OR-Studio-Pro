@@ -973,12 +973,170 @@ bool TimelineModel::updateClipProperty(const QString& clipId, const QString& key
     else if (key == QStringLiteral("contrast")) found->contrast = std::clamp(value.toDouble(), 0.0, 3.0);
     else if (key == QStringLiteral("highlights")) found->highlights = std::clamp(value.toDouble(), -1.0, 1.0);
     else if (key == QStringLiteral("shadows")) found->shadows = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("whites")) found->whites = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("blacks")) found->blacks = std::clamp(value.toDouble(), -1.0, 1.0);
     else if (key == QStringLiteral("saturation")) found->saturation = std::clamp(value.toDouble(), 0.0, 3.0);
+    else if (key == QStringLiteral("vibrance")) found->vibrance = std::clamp(value.toDouble(), -1.0, 1.0);
     else if (key == QStringLiteral("temperature")) found->temperature = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("tint")) found->tint = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("liftR")) found->liftR = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("liftG")) found->liftG = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("liftB")) found->liftB = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gammaR")) found->gammaR = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gammaG")) found->gammaG = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gammaB")) found->gammaB = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gainR")) found->gainR = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gainG")) found->gainG = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("gainB")) found->gainB = std::clamp(value.toDouble(), -1.0, 1.0);
+    else if (key == QStringLiteral("lutPath")) found->lutPath = value.toString();
+    else if (key == QStringLiteral("blendMode")) found->blendMode = value.toString();
+    else if (key == QStringLiteral("textColor")) found->textColor = value.toString();
+    else if (key == QStringLiteral("textStrokeColor")) found->textStrokeColor = value.toString();
+    else if (key == QStringLiteral("textStrokeWidth")) found->textStrokeWidth = std::clamp(value.toDouble(), 0.0, 12.0);
+    else if (key == QStringLiteral("textFontSize")) found->textFontSize = std::clamp(value.toInt(), 12, 160);
+    else if (key == QStringLiteral("textVertical")) found->textVertical = value.toBool();
     else return false;
 
     pushSnapshotCommand(QStringLiteral("Edit %1").arg(key), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
     return true;
+}
+
+bool TimelineModel::addEffectToClip(const QString& clipId, const QVariantMap& effectInstance) {
+    if (clipId.isEmpty() || effectInstance.isEmpty()) return false;
+    auto afterTracks = m_tracks;
+    ClipItem* found = nullptr;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id == clipId) { found = &c; break; }
+        }
+    }
+    if (!found) return false;
+    QJsonObject obj = QJsonObject::fromVariantMap(effectInstance);
+    if (obj.value(QStringLiteral("instanceId")).toString().isEmpty()) {
+        obj.insert(QStringLiteral("instanceId"), newId("fx"));
+    }
+    found->effects.append(obj);
+    pushSnapshotCommand(QStringLiteral("Add effect"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+    return true;
+}
+
+bool TimelineModel::removeEffectFromClip(const QString& clipId, const QString& instanceId) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (int i = 0; i < c.effects.size(); ++i) {
+                if (c.effects[i].toObject().value(QStringLiteral("instanceId")).toString() == instanceId) {
+                    c.effects.removeAt(i);
+                    pushSnapshotCommand(QStringLiteral("Remove effect"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::toggleEffectEnabled(const QString& clipId, const QString& instanceId) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (int i = 0; i < c.effects.size(); ++i) {
+                QJsonObject fx = c.effects[i].toObject();
+                if (fx.value(QStringLiteral("instanceId")).toString() == instanceId) {
+                    fx.insert(QStringLiteral("enabled"), !fx.value(QStringLiteral("enabled")).toBool(true));
+                    c.effects[i] = fx;
+                    pushSnapshotCommand(QStringLiteral("Toggle effect"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::moveEffectInStack(const QString& clipId, const QString& instanceId, int delta) {
+    if (delta == 0) return false;
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (int i = 0; i < c.effects.size(); ++i) {
+                if (c.effects[i].toObject().value(QStringLiteral("instanceId")).toString() == instanceId) {
+                    const int target = std::clamp(i + delta, 0, static_cast<int>(c.effects.size()) - 1);
+                    if (target == i) return false;
+                    const QJsonValue item = c.effects.takeAt(i);
+                    c.effects.insert(target, item);
+                    pushSnapshotCommand(QStringLiteral("Reorder effect"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::updateEffectParam(const QString& clipId, const QString& instanceId,
+                                      const QString& paramKey, double value) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (int i = 0; i < c.effects.size(); ++i) {
+                QJsonObject fx = c.effects[i].toObject();
+                if (fx.value(QStringLiteral("instanceId")).toString() == instanceId) {
+                    QJsonObject params = fx.value(QStringLiteral("params")).toObject();
+                    params.insert(paramKey, value);
+                    fx.insert(QStringLiteral("params"), params);
+                    c.effects[i] = fx;
+                    pushSnapshotCommand(QStringLiteral("Edit effect"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::resetClipEffects(const QString& clipId) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id == clipId && !c.effects.isEmpty()) {
+                c.effects = QJsonArray{};
+                pushSnapshotCommand(QStringLiteral("Reset effects"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::resetClipColor(const QString& clipId) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            c.exposure = 0.0; c.contrast = 1.0; c.highlights = 0.0; c.shadows = 0.0;
+            c.whites = 0.0; c.blacks = 0.0; c.saturation = 1.0; c.vibrance = 0.0;
+            c.temperature = 0.0; c.tint = 0.0;
+            c.liftR = c.liftG = c.liftB = 0.0;
+            c.gammaR = c.gammaG = c.gammaB = 0.0;
+            c.gainR = c.gainG = c.gainB = 0.0;
+            c.lutPath.clear();
+            pushSnapshotCommand(QStringLiteral("Reset color"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+            return true;
+        }
+    }
+    return false;
 }
 
 QString TimelineModel::groupSelectedClips() {
