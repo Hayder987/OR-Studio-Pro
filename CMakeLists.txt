@@ -164,6 +164,14 @@ add_library(or_agent STATIC
 target_include_directories(or_agent PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(or_agent PUBLIC or_core or_project or_timeline or_media or_playback or_effects or_ai Qt6::Core)
 
+# --- export library ---
+add_library(or_export STATIC
+    export/ExportEngine.h
+    export/ExportEngine.cpp
+)
+target_include_directories(or_export PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_export PUBLIC or_core or_project or_timeline or_media or_effects or_motion or_audio Qt6::Core Qt6::Gui)
+
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
 if(WIN32)
@@ -191,6 +199,7 @@ target_link_libraries(ORStudioPro PRIVATE
     or_audio
     or_ai
     or_agent
+    or_export
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -234,6 +243,7 @@ target_link_libraries(or_foundation_tests PRIVATE
     or_audio
     or_ai
     or_agent
+    or_export
     Qt6::Core
     Qt6::Gui
     Qt6::Sql

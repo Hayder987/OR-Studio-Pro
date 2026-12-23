@@ -9,6 +9,7 @@
 #include "core/Logger.h"
 #include "core/Settings.h"
 #include "effects/EffectRegistry.h"
+#include "export/ExportEngine.h"
 #include "media/MediaManager.h"
 #include "motion/SubtitleCodec.h"
 #include "playback/PlaybackController.h"
@@ -96,6 +97,7 @@ int main(int argc, char* argv[]) {
     orstudio::AppControlApi appControlApi(&commandStack, &projectModel, &timelineModel,
                                           &mediaManager, &playbackController, &effectRegistry, &aiAnalyzer);
     orstudio::AgentTerminalManager agentTerminal;
+    orstudio::ExportEngine exportEngine(&timelineModel, &projectModel, hwInfo.ffmpegPath(), hwInfo.ffprobePath());
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
@@ -202,6 +204,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("aiAnalyzer"), &aiAnalyzer);
     engine.rootContext()->setContextProperty(QStringLiteral("appControlApi"), &appControlApi);
     engine.rootContext()->setContextProperty(QStringLiteral("agentTerminal"), &agentTerminal);
+    engine.rootContext()->setContextProperty(QStringLiteral("exportEngine"), &exportEngine);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(

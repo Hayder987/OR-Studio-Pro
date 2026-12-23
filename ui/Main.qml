@@ -71,7 +71,7 @@ ApplicationWindow {
             onToggleInspector: root.showInspector = !root.showInspector
             onToggleTimeline: root.showTimeline = !root.showTimeline
             onOpenSettings: settingsDlg.open()
-            onOpenExport: noticeDlg.showMessage("Export Studio", "Export Studio & FFmpeg render queue connect in Phase 9.")
+            onOpenExport: exportDlg.open()
             onOpenTerminal: agentDlg.open()
             onGoHome: root.showWelcome = true
             onSaveRequested: {
@@ -192,6 +192,7 @@ ApplicationWindow {
     SettingsDialog { id: settingsDlg }
     AudioMixerDialog { id: mixerDlg }
     AgentTerminalDialog { id: agentDlg }
+    ExportDialog { id: exportDlg }
 
     Dialog {
         id: noticeDlg

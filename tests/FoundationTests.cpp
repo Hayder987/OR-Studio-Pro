@@ -8,6 +8,7 @@
 #include "core/Logger.h"
 #include "core/RationalTime.h"
 #include "effects/EffectRegistry.h"
+#include "export/ExportEngine.h"
 #include "media/MediaManager.h"
 #include "motion/SubtitleCodec.h"
 #include "playback/PlaybackController.h"
@@ -710,6 +711,99 @@ private slots:
         // Terminal runtime discovery
         AgentTerminalManager term;
         QVERIFY(term.detectedRuntimes().size() >= 5);
+    }
+
+    void testPhase9RealExportAndVerify() {
+        const QString sampleDir = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media");
+        HardwareInfo hw;
+        hw.probe();
+        if (hw.ffmpegPath().isEmpty() || hw.ffprobePath().isEmpty() || !QDir(sampleDir).exists()) {
+            QSKIP("FFmpeg or sample-media not available");
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("exp.db"))));
+        CommandStack cs;
+        TimelineModel tl(&cs);
+        ProjectModel proj(&cs, &tl, &db);
+        proj.createProject({{QStringLiteral("name"), QStringLiteral("ExportTest")}, {QStringLiteral("location"), dir.path()}});
+        MediaManager mm(&proj, &tl, &db, hw.ffmpegPath(), hw.ffprobePath());
+        QCOMPARE(mm.importFiles({
+            sampleDir + QStringLiteral("/video-1.mp4"),
+            sampleDir + QStringLiteral("/images-1.jpg"),
+            sampleDir + QStringLiteral("/zzzz9999333.mp3")
+        }), 3);
+        mm.waitForIdle(30000);
+
+        const QString vId = proj.findMediaByPath(sampleDir + QStringLiteral("/video-1.mp4")).value(QStringLiteral("id")).toString();
+        const QString iId = proj.findMediaByPath(sampleDir + QStringLiteral("/images-1.jpg")).value(QStringLiteral("id")).toString();
+        const QString aId = proj.findMediaByPath(sampleDir + QStringLiteral("/zzzz9999333.mp3")).value(QStringLiteral("id")).toString();
+        mm.addMediaToTimeline(vId, 0LL, tl.firstTrackIdByKind(QStringLiteral("video")));
+        const QString vClipId = tl.selectedClipId();
+        tl.trimClipRight(vClipId, 180000LL); // 3.0s
+        tl.updateClipProperty(vClipId, QStringLiteral("exposure"), 0.25);
+        tl.updateClipProperty(vClipId, QStringLiteral("temperature"), 0.15);
+        tl.addEffectToClip(vClipId, EffectRegistry::defaultEffectInstance(QStringLiteral("vignette")).toVariantMap());
+        mm.addMediaToTimeline(iId, 0LL, tl.firstTrackIdByKind(QStringLiteral("image")));
+        tl.trimClipRight(tl.selectedClipId(), 120000LL); // 2.0s overlay
+        tl.updateClipProperty(tl.selectedClipId(), QStringLiteral("scale"), 0.35);
+        tl.updateClipProperty(tl.selectedClipId(), QStringLiteral("opacity"), 0.85);
+        mm.addMediaToTimeline(aId, 0LL, tl.firstTrackIdByKind(QStringLiteral("audio")));
+        tl.trimClipRight(tl.selectedClipId(), 180000LL); // 3.0s
+        tl.updateClipProperty(tl.selectedClipId(), QStringLiteral("speed"), 1.25);
+        tl.addClip(tl.firstTrackIdByKind(QStringLiteral("text")), {
+            {QStringLiteral("name"), QStringLiteral("Export Title")},
+            {QStringLiteral("kind"), QStringLiteral("text")},
+            {QStringLiteral("textContent"), QStringLiteral("OR Studio Pro Export")},
+            {QStringLiteral("startTicks"), 0LL},
+            {QStringLiteral("durationTicks"), 120000LL}
+        });
+
+        ExportEngine exp(&tl, &proj, hw.ffmpegPath(), hw.ffprobePath());
+        QVERIFY(!exp.availableEncoders().isEmpty());
+        QVERIFY(!exp.availableAudioCodecs().isEmpty());
+        QStringList encIds;
+        for (const auto& ev : exp.availableEncoders()) encIds << ev.toMap().value(QStringLiteral("id")).toString();
+        qInfo() << "Verified usable encoders:" << encIds;
+        QVERIFY(encIds.contains(QStringLiteral("libx264")));
+
+        // Verify transition filter compilation + real export on video track
+        tl.selectClip(vClipId);
+        tl.addTransitionAtSelectedCut(QStringLiteral("dip_black"), QStringLiteral("Dip Black"), 0.6);
+
+        // Also test reopening exported MP4 via MediaManager!
+        ExportJobSpec job;
+        job.id = QStringLiteral("qa9");
+        job.outputPath = dir.filePath(QStringLiteral("qa_phase9_export.mp4"));
+        job.container = QStringLiteral("mp4");
+        job.videoEncoder = QStringLiteral("libx264");
+        job.audioCodec = QStringLiteral("aac");
+        job.width = 640;
+        job.height = 360;
+        job.fpsNum = 30;
+        job.crf = 24;
+        job.burnSubtitles = true;
+
+        QVariantMap probe;
+        QString err;
+        const bool ok = exp.exportSyncAndVerify(job, &probe, &err);
+        if (!ok) qWarning() << "Export failed:" << err;
+        QVERIFY(ok);
+        QVERIFY(probe.value(QStringLiteral("hasVideo")).toBool());
+        QVERIFY(probe.value(QStringLiteral("hasAudio")).toBool());
+        QCOMPARE(probe.value(QStringLiteral("videoCodec")).toString(), QStringLiteral("h264"));
+        QCOMPARE(probe.value(QStringLiteral("audioCodec")).toString(), QStringLiteral("aac"));
+        QCOMPARE(probe.value(QStringLiteral("width")).toInt(), 640);
+        QCOMPARE(probe.value(QStringLiteral("height")).toInt(), 360);
+        QVERIFY(probe.value(QStringLiteral("durationSec")).toDouble() >= 2.8);
+        QVERIFY(probe.value(QStringLiteral("durationSec")).toDouble() <= 3.5);
+        QCOMPARE(mm.importFiles({job.outputPath}), 1);
+        mm.waitForIdle(15000);
+        QCOMPARE(proj.findMediaByPath(job.outputPath).value(QStringLiteral("videoCodec")).toString(), QStringLiteral("h264"));
+        qInfo() << "Verified real export MP4 & re-import:" << probe;
+        db.close();
     }
 };
 

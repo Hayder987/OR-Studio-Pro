@@ -81,10 +81,10 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 9 — Export & Rendering Studio
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P9-01 | Encoder capability probe | Detect H.264/HEVC/AV1/ProRes/DNxHR, AMF/NVENC/MF/SW encoders, pixel formats, audio codecs | P1-02 | Probe reports actual supported encoders on host | Pending |
-| P9-02 | Render graph → FFmpeg export pipeline | Full timeline compilation (video, overlays, transitions, effects, LUT/color, text/subtitles, speed/reverse, audio mix/FX/fades) → encode/mux | P6-05, P7-02 | Exported MP4 matches edited timeline | Pending |
-| P9-03 | Export Studio UI, queue & presets | Format/res/FPS/codec/bitrate/profile/color/audio controls, presets, selected range, batch render queue, cancel/retry/resume, CPU/RAM/FPS/ETA monitor | P9-02 | Multi-job queue runs off UI thread with live stats | Pending |
-| P9-04 | Real export verification & M9 push | Export real edited project from `sample-media/`, reopen in app & verify via `ffprobe`; commit & push | P9-03 | Export verified playable & spec-accurate, pushed | Pending |
+| P9-01 | Encoder capability probe | Detect H.264/HEVC/AV1/ProRes/DNxHR, AMF/NVENC/MF/SW encoders, pixel formats, audio codecs | P1-02 | Probe reports actual supported encoders on host | Done |
+| P9-02 | Render graph → FFmpeg export pipeline | Full timeline compilation (video, overlays, transitions, effects, LUT/color, text/subtitles, speed/reverse, audio mix/FX/fades) → encode/mux | P6-05, P7-02 | Exported MP4 matches edited timeline | Done |
+| P9-03 | Export Studio UI, queue & presets | Format/res/FPS/codec/bitrate/profile/color/audio controls, presets, selected range, batch render queue, cancel/retry/resume, CPU/RAM/FPS/ETA monitor | P9-02 | Multi-job queue runs off UI thread with live stats | Done |
+| P9-04 | Real export verification & M9 push | Export real edited project from `sample-media/`, reopen in app & verify via `ffprobe`; commit & push | P9-03 | Export verified playable & spec-accurate, pushed | Done |
 
 ## Phase 10 — Optimization, Packaging & Production Release
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
