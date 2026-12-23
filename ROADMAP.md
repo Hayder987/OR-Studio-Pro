@@ -66,9 +66,9 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 7 — Audio Studio
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P7-01 | Audio engine & WASAPI probe | Device enumeration, real-time level metering, bus routing model, master channel | P1-02, P5-04 | Audio devices detected, live meters move during playback | Pending |
-| P7-02 | Mixer & track FX | Per-track volume/pan/mute/solo, fade in/out, gain, normalize, EQ, compressor, limiter, gate, reverb/delay, denoise filter mappings | P7-01 | Audio FX preview & apply on export | Pending |
-| P7-03 | Voiceover & audio workflows | Mic recording (QtMultimedia/WASAPI), extract/detach/replace/relink audio, waveform sync; commit & push M7 | P4-03, P7-02 | Extracted audio placed & synced on timeline, pushed | Pending |
+| P7-01 | Audio engine & WASAPI probe | Device enumeration, real-time level metering, bus routing model, master channel | P1-02, P5-04 | Audio devices detected, live meters move during playback | Done |
+| P7-02 | Mixer & track FX | Per-track volume/pan/mute/solo, fade in/out, gain, normalize, EQ, compressor, limiter, gate, reverb/delay, denoise filter mappings | P7-01 | Audio FX preview & apply on export | Done |
+| P7-03 | Voiceover & audio workflows | Mic recording (QtMultimedia/WASAPI), extract/detach/replace/relink audio, waveform sync; commit & push M7 | P4-03, P7-02 | Extracted audio placed & synced on timeline, pushed | Done |
 
 ## Phase 8 — AI Editing & Agent Terminal Workspace
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |

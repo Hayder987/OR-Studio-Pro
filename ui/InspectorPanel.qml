@@ -93,6 +93,7 @@ Rectangle {
     }
 
     signal closeRequested()
+    signal openMixerRequested()
 
     Rectangle {
         anchors.left: parent.left
@@ -716,15 +717,67 @@ Rectangle {
                     }
                 }
 
-                // AUDIO TAB
+                // AUDIO TAB (MIX, 3-BAND EQ, DYNAMICS, RESTORATION, MIXER LAUNCHER)
                 ColumnLayout {
                     visible: inspector.activeTab === "Audio"
-                    Layout.fillWidth: true; spacing: 10
-                    Label { text: "AUDIO MIX"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold }
+                    Layout.fillWidth: true; spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { text: "AUDIO MIX & FX"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold; Layout.fillWidth: true }
+                        Button {
+                            implicitHeight: 22; leftPadding: 8; rightPadding: 8
+                            onClicked: inspector.openMixerRequested()
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
+                            contentItem: Label { text: "Mixer"; color: Theme.accentHover; font.pixelSize: 9; font.weight: Font.DemiBold }
+                        }
+                    }
                     SliderRow { label: "Volume"; propKey: "volume"; fromVal: 0.0; toVal: 2.0; val: inspector.selectedClip.volume !== undefined ? inspector.selectedClip.volume : 1; suffix: "x"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "volume", v); } }
+                    SliderRow { label: "Pan"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.pan || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "pan", v); } }
                     SliderRow { label: "Fade In"; fromVal: 0.0; toVal: 5.0; val: inspector.selectedClip.fadeInSec || 0; suffix: "s"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "fadeInSec", v); } }
                     SliderRow { label: "Fade Out"; fromVal: 0.0; toVal: 5.0; val: inspector.selectedClip.fadeOutSec || 0; suffix: "s"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "fadeOutSec", v); } }
-                    Label { text: "EQ, compressor, limiter, denoise & ducking arrive in Phase 7."; color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                    Label { text: "3-BAND EQ"; color: Theme.textMuted; font.pixelSize: 9; font.weight: Font.Bold }
+                    SliderRow { label: "Low (120 Hz)"; fromVal: -12.0; toVal: 12.0; val: inspector.selectedClip.eqLow || 0; suffix: " dB"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "eqLow", v); } }
+                    SliderRow { label: "Mid (1 kHz)"; fromVal: -12.0; toVal: 12.0; val: inspector.selectedClip.eqMid || 0; suffix: " dB"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "eqMid", v); } }
+                    SliderRow { label: "High (8 kHz)"; fromVal: -12.0; toVal: 12.0; val: inspector.selectedClip.eqHigh || 0; suffix: " dB"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "eqHigh", v); } }
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border }
+                    Label { text: "DYNAMICS & CLEANUP"; color: Theme.textMuted; font.pixelSize: 9; font.weight: Font.Bold }
+                    SliderRow { label: "Compressor"; fromVal: 0.0; toVal: 1.0; val: inspector.selectedClip.compAmount || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "compAmount", v); } }
+                    SliderRow { label: "Noise Gate"; fromVal: 0.0; toVal: 1.0; val: inspector.selectedClip.gateAmount || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "gateAmount", v); } }
+                    SliderRow { label: "Denoise"; fromVal: 0.0; toVal: 1.0; val: inspector.selectedClip.denoiseAmount || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "denoiseAmount", v); } }
+                    SliderRow { label: "Reverb / Echo"; fromVal: 0.0; toVal: 1.0; val: inspector.selectedClip.reverbAmount || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "reverbAmount", v); } }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10
+                        CheckBox {
+                            id: limChk; text: "Limiter"; checked: inspector.selectedClip.limiterEnabled === true
+                            onToggled: timelineModel.updateClipProperty(inspector.selectedClip.id, "limiterEnabled", checked)
+                            indicator: Rectangle { implicitWidth: 14; implicitHeight: 14; radius: 3; y: (parent.height - height) / 2; color: limChk.checked ? Theme.accent : Theme.bgInput; border.color: limChk.checked ? Theme.accentHover : Theme.borderStrong; border.width: 1 }
+                            contentItem: Label { leftPadding: 20; text: limChk.text; color: Theme.textSecondary; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
+                        }
+                        CheckBox {
+                            id: normChk; text: "Normalize"; checked: inspector.selectedClip.normalizeEnabled === true
+                            onToggled: timelineModel.updateClipProperty(inspector.selectedClip.id, "normalizeEnabled", checked)
+                            indicator: Rectangle { implicitWidth: 14; implicitHeight: 14; radius: 3; y: (parent.height - height) / 2; color: normChk.checked ? Theme.accent : Theme.bgInput; border.color: normChk.checked ? Theme.accentHover : Theme.borderStrong; border.width: 1 }
+                            contentItem: Label { leftPadding: 20; text: normChk.text; color: Theme.textSecondary; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+                    // Compact live stereo peak bar
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Label { text: "OUT"; color: Theme.textMuted; font.pixelSize: 8; font.weight: Font.Bold }
+                        ColumnLayout {
+                            Layout.fillWidth: true; spacing: 2
+                            Rectangle {
+                                Layout.fillWidth: true; height: 4; radius: 2; color: Theme.bgInput
+                                Rectangle { width: parent.width * audioEngine.meterLeft; height: 4; radius: 2; color: audioEngine.meterLeft > 0.9 ? Theme.danger : Theme.success }
+                            }
+                            Rectangle {
+                                Layout.fillWidth: true; height: 4; radius: 2; color: Theme.bgInput
+                                Rectangle { width: parent.width * audioEngine.meterRight; height: 4; radius: 2; color: audioEngine.meterRight > 0.9 ? Theme.danger : Theme.success }
+                            }
+                        }
+                        Label { text: audioEngine.meterPeakDb.toFixed(0) + " dB"; color: Theme.textSecondary; font.pixelSize: 9; font.family: Theme.fontMono }
+                    }
                 }
 
                 // KEYS TAB (LIVE KEYFRAME & INTERPOLATION CURVE ENGINE)

@@ -135,6 +135,17 @@ add_library(or_playback STATIC
 target_include_directories(or_playback PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(or_playback PUBLIC or_core or_render or_timeline or_project or_media or_effects or_color Qt6::Core Qt6::Gui Qt6::Concurrent)
 
+# --- audio library ---
+add_library(or_audio STATIC
+    audio/AudioEngine.h
+    audio/AudioEngine.cpp
+)
+target_include_directories(or_audio PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_audio PUBLIC or_core or_timeline or_media or_playback Qt6::Core Qt6::Multimedia)
+if(WIN32)
+    target_link_libraries(or_audio PUBLIC ole32 uuid)
+endif()
+
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
 if(WIN32)
@@ -159,6 +170,7 @@ target_link_libraries(ORStudioPro PRIVATE
     or_color
     or_motion
     or_playback
+    or_audio
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -199,6 +211,7 @@ target_link_libraries(or_foundation_tests PRIVATE
     or_color
     or_motion
     or_playback
+    or_audio
     Qt6::Core
     Qt6::Gui
     Qt6::Sql

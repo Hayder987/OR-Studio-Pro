@@ -162,6 +162,7 @@ ApplicationWindow {
                         SplitView.minimumWidth: 230
                         SplitView.maximumWidth: 460
                         onCloseRequested: root.showInspector = false
+                        onOpenMixerRequested: mixerDlg.open()
                     }
                 }
             }
@@ -189,6 +190,7 @@ ApplicationWindow {
     }
 
     SettingsDialog { id: settingsDlg }
+    AudioMixerDialog { id: mixerDlg }
 
     Dialog {
         id: noticeDlg

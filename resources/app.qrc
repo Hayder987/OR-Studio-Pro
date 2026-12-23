@@ -11,6 +11,7 @@
         <file alias="ui/TimelinePanel.qml">../ui/TimelinePanel.qml</file>
         <file alias="ui/WelcomeScreen.qml">../ui/WelcomeScreen.qml</file>
         <file alias="ui/SettingsDialog.qml">../ui/SettingsDialog.qml</file>
+        <file alias="ui/AudioMixerDialog.qml">../ui/AudioMixerDialog.qml</file>
         <file alias="ui/Main.qml">../ui/Main.qml</file>
         <file alias="icons/or_studio_pro.svg">icons/or_studio_pro.svg</file>
     </qresource>

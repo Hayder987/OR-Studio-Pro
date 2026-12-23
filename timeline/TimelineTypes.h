@@ -81,8 +81,18 @@ struct ClipItem {
     double posX = 0.0;
     double posY = 0.0;
     double volume = 1.0;
+    double pan = 0.0;
     double fadeInSec = 0.0;
     double fadeOutSec = 0.0;
+    double eqLow = 0.0;
+    double eqMid = 0.0;
+    double eqHigh = 0.0;
+    double compAmount = 0.0;
+    double gateAmount = 0.0;
+    double denoiseAmount = 0.0;
+    double reverbAmount = 0.0;
+    bool limiterEnabled = false;
+    bool normalizeEnabled = false;
     QString textContent;
     QString linkedClipId;
     QString groupId;

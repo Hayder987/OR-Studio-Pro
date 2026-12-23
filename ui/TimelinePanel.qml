@@ -175,10 +175,14 @@ Rectangle {
 
             // Right-side controls matching lower-ui-timeline-design.png
             ToolButton {
-                implicitWidth: 26; implicitHeight: 26; enabled: false
-                ToolTip.visible: hovered; ToolTip.text: "Voiceover Recording (Phase 7)"
-                background: Rectangle { radius: 4; color: "transparent" }
-                contentItem: OrIcon { name: "mic"; color: Theme.textMuted; width: 14; height: 14; anchors.centerIn: parent }
+                implicitWidth: 26; implicitHeight: 26
+                onClicked: audioEngine.toggleVoiceoverRecording()
+                ToolTip.visible: hovered
+                ToolTip.text: audioEngine.recording
+                              ? ("Stop Voiceover (" + audioEngine.recordingDurationSec.toFixed(1) + "s)")
+                              : (audioEngine.recordingStatus !== "" ? ("Record Voiceover — " + audioEngine.recordingStatus) : "Record Voiceover to Audio Track")
+                background: Rectangle { radius: 4; color: audioEngine.recording ? "#55EF4444" : (parent.hovered ? Theme.bgHover : "transparent"); border.color: audioEngine.recording ? Theme.danger : "transparent"; border.width: 1 }
+                contentItem: OrIcon { name: "mic"; color: audioEngine.recording ? Theme.danger : Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
             }
             ToolButton {
                 implicitWidth: 26; implicitHeight: 26

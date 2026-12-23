@@ -1,3 +1,4 @@
+#include "audio/AudioEngine.h"
 #include "color/ColorEngine.h"
 #include "core/CommandStack.h"
 #include "core/HardwareInfo.h"
@@ -593,6 +594,48 @@ private slots:
             QVERIFY(tl2.resetClipColor(firstClipId));
             QVERIFY(tl2.findClip(firstClipId).value(QStringLiteral("lutPath")).toString().isEmpty());
         }
+    }
+
+    void testPhase7AudioStudio() {
+        // WASAPI enumeration must execute cleanly without crashing
+        const auto outs = AudioEngine::enumerateWasapiDevices(false);
+        const auto ins = AudioEngine::enumerateWasapiDevices(true);
+        qInfo() << "WASAPI outputs:" << outs.size() << "inputs:" << ins.size();
+
+        // FFmpeg audio FX filter chain builder
+        QVariantMap params{
+            {QStringLiteral("volume"), 1.25},
+            {QStringLiteral("eqLow"), 4.0},
+            {QStringLiteral("eqHigh"), -3.0},
+            {QStringLiteral("compAmount"), 0.5},
+            {QStringLiteral("denoiseAmount"), 0.4},
+            {QStringLiteral("limiterEnabled"), true},
+            {QStringLiteral("normalizeEnabled"), true},
+            {QStringLiteral("fadeInSec"), 0.5},
+            {QStringLiteral("fadeOutSec"), 1.0},
+            {QStringLiteral("pan"), 0.4}
+        };
+        const QStringList af = AudioEngine::buildFfmpegAudioFilters(params, 1.0, 8.0);
+        QVERIFY(af.size() >= 8);
+        QVERIFY(af.join(QLatin1Char(',')).contains(QStringLiteral("equalizer=")));
+        QVERIFY(af.join(QLatin1Char(',')).contains(QStringLiteral("acompressor=")));
+        QVERIFY(af.join(QLatin1Char(',')).contains(QStringLiteral("alimiter=")));
+        QVERIFY(af.join(QLatin1Char(',')).contains(QStringLiteral("afade=t=out:st=7.00:d=1.00")));
+
+        // Clip audio FX JSON persistence round-trip
+        CommandStack cs;
+        TimelineModel tl(&cs);
+        const QString aTrk = tl.firstTrackIdByKind(QStringLiteral("audio"));
+        const QString cid = tl.addClip(aTrk, {{QStringLiteral("name"), QStringLiteral("vo")}, {QStringLiteral("kind"), QStringLiteral("audio")}, {QStringLiteral("durationTicks"), 300000LL}});
+        QVERIFY(tl.updateClipProperty(cid, QStringLiteral("eqLow"), 3.5));
+        QVERIFY(tl.updateClipProperty(cid, QStringLiteral("pan"), -0.5));
+        QVERIFY(tl.updateClipProperty(cid, QStringLiteral("limiterEnabled"), true));
+        TimelineModel tl2(&cs);
+        tl2.loadFromJson(tl.toJson());
+        const QVariantMap loaded = tl2.findClip(cid);
+        QCOMPARE(loaded.value(QStringLiteral("eqLow")).toDouble(), 3.5);
+        QCOMPARE(loaded.value(QStringLiteral("pan")).toDouble(), -0.5);
+        QCOMPARE(loaded.value(QStringLiteral("limiterEnabled")).toBool(), true);
     }
 };
 

@@ -1,3 +1,4 @@
+#include "audio/AudioEngine.h"
 #include "color/ColorEngine.h"
 #include "core/AppInfo.h"
 #include "core/CommandStack.h"
@@ -87,6 +88,7 @@ int main(int argc, char* argv[]) {
     orstudio::SubtitleCodec subtitleCodec;
     orstudio::PlaybackController playbackController(&timelineModel, &projectModel, &mediaManager,
                                                     &renderBackend, hwInfo.ffmpegPath());
+    orstudio::AudioEngine audioEngine(&timelineModel, &mediaManager, &playbackController);
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
@@ -189,6 +191,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("colorEngine"), &colorEngine);
     engine.rootContext()->setContextProperty(QStringLiteral("subtitleCodec"), &subtitleCodec);
     engine.rootContext()->setContextProperty(QStringLiteral("playbackController"), &playbackController);
+    engine.rootContext()->setContextProperty(QStringLiteral("audioEngine"), &audioEngine);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(

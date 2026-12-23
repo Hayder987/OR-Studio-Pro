@@ -965,8 +965,18 @@ bool TimelineModel::updateClipProperty(const QString& clipId, const QString& key
     else if (key == QStringLiteral("posX")) found->posX = value.toDouble();
     else if (key == QStringLiteral("posY")) found->posY = value.toDouble();
     else if (key == QStringLiteral("volume")) found->volume = std::clamp(value.toDouble(), 0.0, 4.0);
+    else if (key == QStringLiteral("pan")) found->pan = std::clamp(value.toDouble(), -1.0, 1.0);
     else if (key == QStringLiteral("fadeInSec")) found->fadeInSec = std::max(0.0, value.toDouble());
     else if (key == QStringLiteral("fadeOutSec")) found->fadeOutSec = std::max(0.0, value.toDouble());
+    else if (key == QStringLiteral("eqLow")) found->eqLow = std::clamp(value.toDouble(), -18.0, 18.0);
+    else if (key == QStringLiteral("eqMid")) found->eqMid = std::clamp(value.toDouble(), -18.0, 18.0);
+    else if (key == QStringLiteral("eqHigh")) found->eqHigh = std::clamp(value.toDouble(), -18.0, 18.0);
+    else if (key == QStringLiteral("compAmount")) found->compAmount = std::clamp(value.toDouble(), 0.0, 1.0);
+    else if (key == QStringLiteral("gateAmount")) found->gateAmount = std::clamp(value.toDouble(), 0.0, 1.0);
+    else if (key == QStringLiteral("denoiseAmount")) found->denoiseAmount = std::clamp(value.toDouble(), 0.0, 1.0);
+    else if (key == QStringLiteral("reverbAmount")) found->reverbAmount = std::clamp(value.toDouble(), 0.0, 1.0);
+    else if (key == QStringLiteral("limiterEnabled")) found->limiterEnabled = value.toBool();
+    else if (key == QStringLiteral("normalizeEnabled")) found->normalizeEnabled = value.toBool();
     else if (key == QStringLiteral("textContent")) found->textContent = value.toString();
     else if (key == QStringLiteral("disabled")) found->disabled = value.toBool();
     else if (key == QStringLiteral("exposure")) found->exposure = std::clamp(value.toDouble(), -4.0, 4.0);
