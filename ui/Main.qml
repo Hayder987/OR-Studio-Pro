@@ -105,7 +105,6 @@ ApplicationWindow {
                         SplitView.maximumWidth: 460
                         activeCategory: root.activeCategory
                         onCloseRequested: root.showLeftPanel = false
-                        onImportRequested: noticeDlg.showMessage("Media Import", "Live FFprobe metadata, thumbnail filmstrip, and waveform import engine arrives in Phase 3.")
                         onAddTextRequested: function(presetTitle) {
                             var trkId = timelineModel.firstTrackIdByKind("text");
                             timelineModel.addClip(trkId, {
@@ -141,6 +140,18 @@ ApplicationWindow {
                 SplitView.fillWidth: true
                 SplitView.preferredHeight: Math.round(root.height * 0.37)
                 SplitView.minimumHeight: 210
+            }
+        }
+    }
+
+    // Global window-level drop handler for importing media from Explorer
+    DropArea {
+        anchors.fill: parent
+        enabled: !root.showWelcome
+        onDropped: function(drop) {
+            if (drop.hasUrls) {
+                mediaManager.importUrls(drop.urls);
+                drop.acceptProposedAction();
             }
         }
     }

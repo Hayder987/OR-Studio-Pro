@@ -11,6 +11,9 @@ QJsonObject ClipItem::toJson() const {
     o.insert(QStringLiteral("kind"), kind);
     o.insert(QStringLiteral("sourcePath"), sourcePath);
     o.insert(QStringLiteral("thumbnailPath"), thumbnailPath);
+    QJsonArray fsArr;
+    for (const auto& f : filmstripFrames) fsArr.append(f);
+    o.insert(QStringLiteral("filmstripFrames"), fsArr);
     o.insert(QStringLiteral("startTicks"), static_cast<double>(startTicks));
     o.insert(QStringLiteral("durationTicks"), static_cast<double>(durationTicks));
     o.insert(QStringLiteral("sourceInTicks"), static_cast<double>(sourceInTicks));
@@ -47,6 +50,11 @@ ClipItem ClipItem::fromJson(const QJsonObject& obj) {
     c.kind = obj.value(QStringLiteral("kind")).toString(QStringLiteral("video"));
     c.sourcePath = obj.value(QStringLiteral("sourcePath")).toString();
     c.thumbnailPath = obj.value(QStringLiteral("thumbnailPath")).toString();
+    const QJsonArray fsArr = obj.value(QStringLiteral("filmstripFrames")).toArray();
+    for (const auto& v : fsArr) {
+        const QString p = v.toString();
+        if (!p.isEmpty()) c.filmstripFrames.append(p);
+    }
     c.startTicks = static_cast<int64_t>(obj.value(QStringLiteral("startTicks")).toDouble());
     c.durationTicks = static_cast<int64_t>(obj.value(QStringLiteral("durationTicks")).toDouble());
     c.sourceInTicks = static_cast<int64_t>(obj.value(QStringLiteral("sourceInTicks")).toDouble());
@@ -83,6 +91,7 @@ QVariantMap ClipItem::toVariantMap() const {
     m.insert(QStringLiteral("kind"), kind);
     m.insert(QStringLiteral("sourcePath"), sourcePath);
     m.insert(QStringLiteral("thumbnailPath"), thumbnailPath);
+    m.insert(QStringLiteral("filmstripFrames"), filmstripFrames);
     m.insert(QStringLiteral("waveformPeaks"), waveformPeaks);
     m.insert(QStringLiteral("startTicks"), static_cast<qlonglong>(startTicks));
     m.insert(QStringLiteral("durationTicks"), static_cast<qlonglong>(durationTicks));

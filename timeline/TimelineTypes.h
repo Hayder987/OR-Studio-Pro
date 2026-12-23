@@ -50,6 +50,7 @@ struct ClipItem {
     QString kind; // "video", "audio", "image", "text", "subtitle"
     QString sourcePath;
     QString thumbnailPath;
+    QStringList filmstripFrames; // ordered frame JPG paths for tiled clip filmstrip
     QVariantList waveformPeaks; // normalized 0..1 floats
     int64_t startTicks = 0;
     int64_t durationTicks = 0;

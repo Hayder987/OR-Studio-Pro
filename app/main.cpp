@@ -3,6 +3,7 @@
 #include "core/HardwareInfo.h"
 #include "core/Logger.h"
 #include "core/Settings.h"
+#include "media/MediaManager.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
 #include "storage/StorageDb.h"
@@ -52,9 +53,12 @@ int main(int argc, char* argv[]) {
                                      QStringLiteral("path"));
     const QCommandLineOption editorDemoOpt(QStringLiteral("open-sample-preview"),
                                            QStringLiteral("Open editor preloaded with read-only sample-media references for QA."));
+    const QCommandLineOption importSampleOpt(QStringLiteral("import-sample-media"),
+                                             QStringLiteral("Import real sample-media via MediaManager and generate thumbnails/filmstrips/waveforms for QA."));
     parser.addOption(smokeOpt);
     parser.addOption(shotOpt);
     parser.addOption(editorDemoOpt);
+    parser.addOption(importSampleOpt);
     parser.process(app);
 
     orstudio::Settings settings;
@@ -72,11 +76,80 @@ int main(int argc, char* argv[]) {
     orstudio::CommandStack commandStack;
     orstudio::TimelineModel timelineModel(&commandStack);
     orstudio::ProjectModel projectModel(&commandStack, &timelineModel, &storageDb);
+    orstudio::MediaManager mediaManager(&projectModel, &timelineModel, &storageDb,
+                                        hwInfo.ffmpegPath(), hwInfo.ffprobePath());
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
 
-    if (parser.isSet(editorDemoOpt)) {
+    if (parser.isSet(importSampleOpt)) {
+        const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
+        projectModel.createProject({
+            {QStringLiteral("name"), QStringLiteral("OR_SAMPLE_MEDIA_QA")},
+            {QStringLiteral("width"), 1920},
+            {QStringLiteral("height"), 1080},
+            {QStringLiteral("fpsNum"), 30},
+            {QStringLiteral("fpsDen"), 1}
+        });
+        mediaManager.importFiles({
+            sampleDir + QStringLiteral("/video-1.mp4"),
+            sampleDir + QStringLiteral("/video-2.mp4"),
+            sampleDir + QStringLiteral("/images-1.jpg"),
+            sampleDir + QStringLiteral("/images-3.avif"),
+            sampleDir + QStringLiteral("/zzzz9999333.mp3"),
+            sampleDir + QStringLiteral("/sample-captions.srt")
+        });
+        mediaManager.waitForIdle(30000);
+        auto& tracks = timelineModel.rawTracks();
+        if (tracks.size() >= 5) {
+            timelineModel.addClip(tracks[0].id, {
+                {QStringLiteral("name"), QStringLiteral("Opening Title Sequence")},
+                {QStringLiteral("kind"), QStringLiteral("text")},
+                {QStringLiteral("textContent"), QStringLiteral("Opening Title Sequence")},
+                {QStringLiteral("startTicks"), 0LL},
+                {QStringLiteral("durationTicks"), 204000LL}
+            });
+            timelineModel.addClip(tracks[0].id, {
+                {QStringLiteral("name"), QStringLiteral("Lower Third — Scene 01")},
+                {QStringLiteral("kind"), QStringLiteral("text")},
+                {QStringLiteral("textContent"), QStringLiteral("Lower Third — Scene 01")},
+                {QStringLiteral("startTicks"), 228000LL},
+                {QStringLiteral("durationTicks"), 252000LL}
+            });
+            const auto img1 = projectModel.findMediaByPath(sampleDir + QStringLiteral("/images-1.jpg"));
+            if (!img1.isEmpty()) {
+                mediaManager.addMediaToTimeline(img1.value(QStringLiteral("id")).toString(), 0LL, tracks[1].id);
+            }
+            const auto v1 = projectModel.findMediaByPath(sampleDir + QStringLiteral("/video-1.mp4"));
+            if (!v1.isEmpty()) {
+                mediaManager.addMediaToTimeline(v1.value(QStringLiteral("id")).toString(), 0LL, tracks[3].id);
+                if (!tracks[3].clips.isEmpty()) {
+                    timelineModel.trimClipRight(tracks[3].clips.last().id, 408000LL);
+                }
+            }
+            const auto v2 = projectModel.findMediaByPath(sampleDir + QStringLiteral("/video-2.mp4"));
+            if (!v2.isEmpty()) {
+                mediaManager.addMediaToTimeline(v2.value(QStringLiteral("id")).toString(), 408000LL, tracks[3].id);
+                if (!tracks[3].clips.isEmpty()) {
+                    timelineModel.trimClipRight(tracks[3].clips.last().id, 312000LL);
+                }
+            }
+            if (!tracks[3].clips.isEmpty()) {
+                timelineModel.setSelectedClipId(tracks[3].clips.first().id);
+                timelineModel.addDissolveAtSelectedCut();
+            }
+            const auto a1 = projectModel.findMediaByPath(sampleDir + QStringLiteral("/zzzz9999333.mp3"));
+            if (!a1.isEmpty()) {
+                mediaManager.addMediaToTimeline(a1.value(QStringLiteral("id")).toString(), 0LL, tracks[4].id);
+                if (!tracks[4].clips.isEmpty()) {
+                    timelineModel.updateClipProperty(tracks[4].clips.last().id, QStringLiteral("fadeInSec"), 0.8);
+                    timelineModel.updateClipProperty(tracks[4].clips.last().id, QStringLiteral("fadeOutSec"), 0.5);
+                }
+            }
+            timelineModel.setPlayheadTicks(120000LL);
+            commandStack.markClean();
+        }
+    } else if (parser.isSet(editorDemoOpt)) {
         const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
         projectModel.loadSamplePreviewLayout(sampleDir);
     }
@@ -100,6 +173,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("commandStack"), &commandStack);
     engine.rootContext()->setContextProperty(QStringLiteral("timelineModel"), &timelineModel);
     engine.rootContext()->setContextProperty(QStringLiteral("projectModel"), &projectModel);
+    engine.rootContext()->setContextProperty(QStringLiteral("mediaManager"), &mediaManager);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(

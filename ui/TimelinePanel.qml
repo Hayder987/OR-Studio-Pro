@@ -144,6 +144,14 @@ Rectangle {
             }
             ToolButton {
                 implicitWidth: 26; implicitHeight: 26
+                enabled: timelineModel.selectedClipId !== "" && timelineModel.selectedClip.kind === "video"
+                onClicked: mediaManager.extractAudioFromSelectedClip()
+                ToolTip.visible: hovered; ToolTip.text: "Extract / Detach Audio to Audio Track"
+                background: Rectangle { radius: 4; color: parent.hovered && parent.enabled ? Theme.bgHover : "transparent" }
+                contentItem: OrIcon { name: "extractAudio"; color: enabled ? Theme.accentHover : Theme.textMuted; width: 14; height: 14; anchors.centerIn: parent }
+            }
+            ToolButton {
+                implicitWidth: 26; implicitHeight: 26
                 enabled: false
                 ToolTip.visible: hovered; ToolTip.text: "Smart Auto-Cut (Phase 8)"
                 background: Rectangle { radius: 4; color: "transparent" }
@@ -414,6 +422,26 @@ Rectangle {
                     }
                 }
             }
+
+            // Accept drops from Media Browser ("orstudio-media") AND external OS files
+            DropArea {
+                anchors.fill: parent
+                keys: ["orstudio-media", "text/uri-list"]
+                onDropped: function(drop) {
+                    var dropTicks = tl.xToTicks(drop.x);
+                    if (drop.keys && drop.keys.indexOf("orstudio-media") >= 0 && drop.text !== "") {
+                        mediaManager.addMediaToTimeline(drop.text, dropTicks, "");
+                        drop.acceptProposedAction();
+                    } else if (drop.hasUrls) {
+                        var count = mediaManager.importUrls(drop.urls);
+                        if (count > 0 && projectModel.mediaItems.length > 0) {
+                            var last = projectModel.mediaItems[projectModel.mediaItems.length - 1];
+                            mediaManager.addMediaToTimeline(last.id, dropTicks, "");
+                        }
+                        drop.acceptProposedAction();
+                    }
+                }
+            }
         }
 
         // Scrollable horizontal + vertical track lanes
@@ -471,6 +499,7 @@ Rectangle {
                                 readonly property bool isText: modelData.kind === "text" || modelData.kind === "subtitle"
                                 readonly property bool isAudio: modelData.kind === "audio"
                                 readonly property string clipThumbPath: modelData.thumbnailPath || ""
+                                readonly property var clipFrames: modelData.filmstripFrames || []
                                 x: tl.ticksToX(modelData.startTicks)
                                 y: 2
                                 width: Math.max(24, tl.ticksToX(modelData.durationTicks))
@@ -507,9 +536,21 @@ Rectangle {
                                         Rectangle {
                                             width: parent.width; height: 15
                                             color: Theme.clipVideoHeader
+                                            readonly property real transLeftInset: {
+                                                var trs = trackLane.modelData.transitions || [];
+                                                var best = 0;
+                                                for (var ti = 0; ti < trs.length; ++ti) {
+                                                    var tr = trs[ti];
+                                                    if (tr.startTicks <= modelData.startTicks && (tr.startTicks + tr.durationTicks) > modelData.startTicks) {
+                                                        var px = tl.ticksToX((tr.startTicks + tr.durationTicks) - modelData.startTicks);
+                                                        if (px > best) best = px;
+                                                    }
+                                                }
+                                                return best > 0 ? (best + 6) : 5;
+                                            }
                                             Label {
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                anchors.left: parent.left; anchors.leftMargin: 5
+                                                anchors.left: parent.left; anchors.leftMargin: parent.transLeftInset
                                                 anchors.right: parent.right; anchors.rightMargin: 4
                                                 text: modelData.name + "  " + tl.formatClipHeaderDur(modelData.durationTicks)
                                                 color: "#E2F5F8"; font.pixelSize: 9; font.weight: Font.Medium
@@ -520,22 +561,35 @@ Rectangle {
                                             width: parent.width; height: parent.height - 15
                                             clip: true
                                             Row {
-                                                anchors.fill: parent; spacing: 1
+                                                anchors.fill: parent; spacing: 0
+                                                readonly property int tileW: 54
+                                                readonly property int tileCount: Math.max(1, Math.min(64, Math.ceil(clipItem.width / tileW)))
                                                 Repeater {
-                                                    model: Math.max(1, Math.min(48, Math.ceil(clipItem.width / 54)))
+                                                    model: parent.tileCount
                                                     Rectangle {
-                                                        width: 53; height: parent.height
+                                                        width: 54; height: parent.height
                                                         color: (index % 2 === 0) ? "#0B2C34" : "#0E3640"
+                                                        readonly property string frameSrc: {
+                                                            var fs = clipItem.clipFrames;
+                                                            if (fs && fs.length > 0) {
+                                                                var fi = Math.min(fs.length - 1, Math.floor((index / Math.max(1, parent.tileCount)) * fs.length));
+                                                                return "file:///" + fs[fi].replace(/\\/g, "/");
+                                                            }
+                                                            if (clipItem.clipThumbPath !== "") {
+                                                                return "file:///" + clipItem.clipThumbPath.replace(/\\/g, "/");
+                                                            }
+                                                            return "";
+                                                        }
                                                         Image {
                                                             anchors.fill: parent
-                                                            visible: clipItem.clipThumbPath !== ""
-                                                            source: clipItem.clipThumbPath !== "" ? ("file:///" + clipItem.clipThumbPath.replace(/\\/g, "/")) : ""
+                                                            visible: parent.frameSrc !== ""
+                                                            source: parent.frameSrc
                                                             fillMode: Image.PreserveAspectCrop
                                                             asynchronous: true
+                                                            cache: true
                                                         }
-                                                        // Subtle filmstrip frame glyph when thumbnails await Phase 3 FFmpeg generation
                                                         Rectangle {
-                                                            visible: clipItem.clipThumbPath === ""
+                                                            visible: parent.frameSrc === ""
                                                             anchors.fill: parent; anchors.margins: 3
                                                             color: "#12424E"; radius: 2
                                                             Label { anchors.centerIn: parent; text: "FRAME"; color: "#3A7B8A"; font.pixelSize: 7; font.letterSpacing: 0.6 }
@@ -606,20 +660,26 @@ Rectangle {
                                     }
                                 }
 
-                                // Drag clip body to move horizontally
+                                // Drag clip body to move horizontally + right-click context menu
                                 MouseArea {
                                     anchors.fill: parent
                                     anchors.leftMargin: 6; anchors.rightMargin: 6
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     cursorShape: Qt.OpenHandCursor
                                     property real pressX: 0
                                     property real origStart: 0
                                     onPressed: function(mouse) {
                                         timelineModel.selectedClipId = modelData.id;
+                                        if (mouse.button === Qt.RightButton) {
+                                            clipCtxMenu.open();
+                                            return;
+                                        }
                                         pressX = mapToItem(tracksCol, mouse.x, 0).x;
                                         origStart = modelData.startTicks;
                                         cursorShape = Qt.ClosedHandCursor;
                                     }
                                     onReleased: function(mouse) {
+                                        if (mouse.button === Qt.RightButton) return;
                                         cursorShape = Qt.OpenHandCursor;
                                         if (trackLane.modelData.locked) return;
                                         var dx = mapToItem(tracksCol, mouse.x, 0).x - pressX;
@@ -627,6 +687,24 @@ Rectangle {
                                             timelineModel.moveClip(modelData.id, origStart + Math.round((dx / tl.pps) * tl.ticksPerSec), true);
                                         }
                                     }
+                                }
+
+                                Menu {
+                                    id: clipCtxMenu
+                                    MenuItem { text: "Split at Playhead (Ctrl+B)"; onTriggered: timelineModel.splitClipAtPlayhead(modelData.id) }
+                                    MenuItem {
+                                        visible: modelData.kind === "video"
+                                        height: visible ? implicitHeight : 0
+                                        text: "Extract / Detach Audio"
+                                        onTriggered: {
+                                            timelineModel.selectedClipId = modelData.id;
+                                            mediaManager.extractAudioFromSelectedClip();
+                                        }
+                                    }
+                                    MenuItem { text: "Add Cross Dissolve"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.addDissolveAtSelectedCut(); } }
+                                    MenuSeparator {}
+                                    MenuItem { text: "Delete Clip (Del)"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.deleteSelectedClip(false); } }
+                                    MenuItem { text: "Ripple Delete"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.deleteSelectedClip(true); } }
                                 }
 
                                 // Left trim edge handle
@@ -700,6 +778,26 @@ Rectangle {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            // Accept drops from Media Browser ("orstudio-media") AND external OS files
+            DropArea {
+                anchors.fill: parent
+                keys: ["orstudio-media", "text/uri-list"]
+                onDropped: function(drop) {
+                    var dropTicks = tl.xToTicks(drop.x);
+                    if (drop.keys && drop.keys.indexOf("orstudio-media") >= 0 && drop.text !== "") {
+                        mediaManager.addMediaToTimeline(drop.text, dropTicks, "");
+                        drop.acceptProposedAction();
+                    } else if (drop.hasUrls) {
+                        var count = mediaManager.importUrls(drop.urls);
+                        if (count > 0 && projectModel.mediaItems.length > 0) {
+                            var last = projectModel.mediaItems[projectModel.mediaItems.length - 1];
+                            mediaManager.addMediaToTimeline(last.id, dropTicks, "");
+                        }
+                        drop.acceptProposedAction();
                     }
                 }
             }

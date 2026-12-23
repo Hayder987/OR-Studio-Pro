@@ -414,6 +414,7 @@ QString TimelineModel::addClip(const QString& trackId, const QVariantMap& clipDa
     c.kind = clipData.value(QStringLiteral("kind"), trackKindToString(target->kind)).toString();
     c.sourcePath = clipData.value(QStringLiteral("sourcePath")).toString();
     c.thumbnailPath = clipData.value(QStringLiteral("thumbnailPath")).toString();
+    c.filmstripFrames = clipData.value(QStringLiteral("filmstripFrames")).toStringList();
     c.waveformPeaks = clipData.value(QStringLiteral("waveformPeaks")).toList();
     c.startTicks = static_cast<int64_t>(clipData.value(QStringLiteral("startTicks"), static_cast<qlonglong>(m_playheadTicks)).toLongLong());
     c.durationTicks = std::max<int64_t>(

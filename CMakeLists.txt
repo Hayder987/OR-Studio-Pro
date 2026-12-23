@@ -95,6 +95,14 @@ add_library(or_project STATIC
 target_include_directories(or_project PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(or_project PUBLIC or_core or_storage or_timeline Qt6::Core)
 
+# --- media library ---
+add_library(or_media STATIC
+    media/MediaManager.h
+    media/MediaManager.cpp
+)
+target_include_directories(or_media PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_media PUBLIC or_core or_storage or_timeline or_project Qt6::Core Qt6::Concurrent)
+
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
 if(WIN32)
@@ -114,6 +122,7 @@ target_link_libraries(ORStudioPro PRIVATE
     or_storage
     or_timeline
     or_project
+    or_media
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -149,8 +158,12 @@ target_link_libraries(or_foundation_tests PRIVATE
     or_storage
     or_timeline
     or_project
+    or_media
     Qt6::Core
     Qt6::Sql
     Qt6::Test
+)
+target_compile_definitions(or_foundation_tests PRIVATE
+    ORSTUDIO_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
 )
 add_test(NAME or_foundation_tests COMMAND or_foundation_tests)

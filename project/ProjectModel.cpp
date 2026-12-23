@@ -539,7 +539,7 @@ bool ProjectModel::loadSamplePreviewLayout(const QString& sampleMediaDir) {
     const auto v2 = addSample(QStringLiteral("m_v2"), QStringLiteral("video-2.mp4"), QStringLiteral("video"), QStringLiteral("Footage"), QStringLiteral("1920 x 1080 · 59.94 fps"), 101.31);
     const auto img1 = addSample(QStringLiteral("m_i1"), QStringLiteral("images-1.jpg"), QStringLiteral("image"), QStringLiteral("Graphics"), QStringLiteral("678 x 452 · JPG"), 8.0);
     const auto a1 = addSample(QStringLiteral("m_a1"), QStringLiteral("zzzz9999333.mp3"), QStringLiteral("audio"), QStringLiteral("Audio"), QStringLiteral("48 kHz · Stereo"), 7.93);
-    addSample(QStringLiteral("m_c1"), QStringLiteral("sample-captions.srt"), QStringLiteral("caption"), QStringLiteral("Captions"), QStringLiteral("SRT · 5 cues"), 12.5);
+    addSample(QStringLiteral("m_c1"), QStringLiteral("sample-captions.srt"), QStringLiteral("caption"), QStringLiteral("Captions"), QStringLiteral("SRT · 8 cues"), 20.0);
 
     if (m_timeline) {
         auto& tracks = m_timeline->rawTracks();

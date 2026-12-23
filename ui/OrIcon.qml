@@ -194,6 +194,26 @@ Canvas {
         } else if (n === "terminal") {
             ctx.beginPath(); roundRect(2, 3, 12, 10, 1.5); ctx.stroke();
             ctx.beginPath(); ctx.moveTo(5, 6.5); ctx.lineTo(7.5, 8.2); ctx.lineTo(5, 10); ctx.moveTo(8.8, 10); ctx.lineTo(11.2, 10); ctx.stroke();
+        } else if (n === "extractAudio") {
+            ctx.beginPath(); ctx.moveTo(3, 5.5); ctx.lineTo(3, 10.5); ctx.moveTo(6, 3.5); ctx.lineTo(6, 12.5);
+            ctx.moveTo(9, 6); ctx.lineTo(9, 10); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(12.2, 4); ctx.lineTo(12.2, 12); ctx.moveTo(10.2, 10); ctx.lineTo(12.2, 12); ctx.lineTo(14.2, 10); ctx.stroke();
+        } else if (n === "star" || n === "starFilled") {
+            ctx.beginPath();
+            for (var si = 0; si < 5; ++si) {
+                var a1 = -Math.PI / 2 + si * (2 * Math.PI / 5);
+                var a2 = a1 + Math.PI / 5;
+                var x1 = 8 + Math.cos(a1) * 5.6, y1 = 8.2 + Math.sin(a1) * 5.6;
+                var x2 = 8 + Math.cos(a2) * 2.4, y2 = 8.2 + Math.sin(a2) * 2.4;
+                if (si === 0) ctx.moveTo(x1, y1); else ctx.lineTo(x1, y1);
+                ctx.lineTo(x2, y2);
+            }
+            ctx.closePath();
+            if (n === "starFilled") ctx.fill(); else ctx.stroke();
+        } else if (n === "warning") {
+            ctx.beginPath(); ctx.moveTo(8, 2.5); ctx.lineTo(14, 13); ctx.lineTo(2, 13); ctx.closePath(); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(8, 6.2); ctx.lineTo(8, 9.6); ctx.stroke();
+            ctx.beginPath(); ctx.arc(8, 11.4, 0.7, 0, Math.PI * 2); ctx.fill();
         }
         ctx.restore();
     }

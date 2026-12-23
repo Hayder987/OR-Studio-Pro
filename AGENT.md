@@ -78,7 +78,7 @@ Modular CMake targets / directories:
 - `video-3.mp4`: H.264 1920×1080 59.94fps `yuv420p`, 267.63s, AAC stereo 44.1 kHz (171.7 MB)
 - `images-1.jpg`: JPEG 678×452; `images-2.jpg`: JPEG 3213×5712 (vertical 9:16); `images-3.avif`: AV1 still 740×493
 - `zzzz9999333.mp3`, `zzzzz99999444.mp3`, `zzzzzz999999.mp3`: MP3 stereo 48 kHz, 7.93s each
-- `sample-captions.srt` (5 cues), `sample-captions.vtt` (6 cues): UTF-8 Bengali captions
+- `sample-captions.srt` (8 cues), `sample-captions.vtt` (8 cues): UTF-8 Bengali captions (00:00–00:20)
 - Not present in sample-media: MKV, MOV, AVI, WebM, WAV, FLAC, AAC, PNG, TIFF, EXR (test with generated scratch copies when needed; report honestly).
 
 ## 9. Continuity, Git & Definition of Done

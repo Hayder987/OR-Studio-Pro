@@ -2,6 +2,7 @@
 #include "core/HardwareInfo.h"
 #include "core/Logger.h"
 #include "core/RationalTime.h"
+#include "media/MediaManager.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
 #include "storage/StorageDb.h"
@@ -183,6 +184,128 @@ private slots:
         QVERIFY(proj2.openProject(savedPath));
         QCOMPARE(proj2.projectName(), QStringLiteral("Phase2Test"));
         QCOMPARE(tl.rawTracks()[2].clips.size() + tl.rawTracks()[3].clips.size(), 2);
+        db.close();
+    }
+
+    void sampleMediaImportAssetsAndExtract() {
+        const QString sampleDir = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media");
+        if (!QDir(sampleDir).exists()) {
+            QSKIP("sample-media directory not present");
+        }
+        HardwareInfo hw;
+        hw.probe();
+        if (hw.ffmpegPath().isEmpty() || hw.ffprobePath().isEmpty()) {
+            QSKIP("ffmpeg/ffprobe not on PATH");
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("m3.db"))));
+        CommandStack stack;
+        TimelineModel tl(&stack);
+        ProjectModel proj(&stack, &tl, &db);
+        QVERIFY(proj.createProject({
+            {QStringLiteral("name"), QStringLiteral("Phase3SampleTest")},
+            {QStringLiteral("location"), dir.path()},
+            {QStringLiteral("width"), 1920},
+            {QStringLiteral("height"), 1080},
+            {QStringLiteral("fpsNum"), 30},
+            {QStringLiteral("fpsDen"), 1}
+        }));
+
+        MediaManager mm(&proj, &tl, &db, hw.ffmpegPath(), hw.ffprobePath());
+        const int imported = mm.importFolder(sampleDir, false);
+        QCOMPARE(imported, 11);
+
+        // Duplicate import rejected
+        QCOMPARE(mm.importFiles({sampleDir + QStringLiteral("/video-1.mp4")}), 0);
+
+        mm.waitForIdle(45000);
+        QCOMPARE(mm.pendingJobs(), 0);
+
+        // Verify metadata accuracy across sample media
+        const auto v1 = proj.findMediaByPath(sampleDir + QStringLiteral("/video-1.mp4"));
+        QCOMPARE(v1.value(QStringLiteral("width")).toInt(), 1920);
+        QCOMPARE(v1.value(QStringLiteral("height")).toInt(), 1080);
+        QVERIFY(!v1.value(QStringLiteral("thumbnailPath")).toString().isEmpty());
+        QVERIFY(QFile::exists(v1.value(QStringLiteral("thumbnailPath")).toString()));
+        QVERIFY(v1.value(QStringLiteral("filmstripFrames")).toStringList().size() >= 6);
+        QVERIFY(v1.value(QStringLiteral("waveformPeaks")).toList().size() >= 32);
+
+        const auto v2 = proj.findMediaByPath(sampleDir + QStringLiteral("/video-2.mp4"));
+        QCOMPARE(v2.value(QStringLiteral("videoCodec")).toString(), QStringLiteral("av1"));
+        QCOMPARE(v2.value(QStringLiteral("pixFmt")).toString(), QStringLiteral("yuv420p10le"));
+        QVERIFY(v2.value(QStringLiteral("filmstripFrames")).toStringList().size() >= 6);
+
+        const auto img2 = proj.findMediaByPath(sampleDir + QStringLiteral("/images-2.jpg"));
+        QCOMPARE(img2.value(QStringLiteral("width")).toInt(), 3213);
+        QCOMPARE(img2.value(QStringLiteral("height")).toInt(), 5712);
+        QVERIFY(QFile::exists(img2.value(QStringLiteral("thumbnailPath")).toString()));
+
+        const auto avif = proj.findMediaByPath(sampleDir + QStringLiteral("/images-3.avif"));
+        QVERIFY(QFile::exists(avif.value(QStringLiteral("thumbnailPath")).toString()));
+
+        const auto mp3 = proj.findMediaByPath(sampleDir + QStringLiteral("/zzzz9999333.mp3"));
+        QCOMPARE(mp3.value(QStringLiteral("sampleRate")).toInt(), 48000);
+        QVERIFY(mp3.value(QStringLiteral("waveformPeaks")).toList().size() >= 32);
+
+        const auto srt = proj.findMediaByPath(sampleDir + QStringLiteral("/sample-captions.srt"));
+        QCOMPARE(srt.value(QStringLiteral("cueCount")).toInt(), 8);
+        const auto vtt = proj.findMediaByPath(sampleDir + QStringLiteral("/sample-captions.vtt"));
+        QCOMPARE(vtt.value(QStringLiteral("cueCount")).toInt(), 8);
+
+        // Favorite toggle & timeline add + filmstrip serialization round-trip
+        const QString v1Id = v1.value(QStringLiteral("id")).toString();
+        QVERIFY(mm.toggleFavorite(v1Id));
+        QVERIFY(proj.findMediaItem(v1Id).value(QStringLiteral("favorite")).toBool());
+
+        mm.addMediaToTimeline(v1Id, 0LL, tl.firstTrackIdByKind(QStringLiteral("video")));
+        const QString vClipId = tl.selectedClipId();
+        QVERIFY(!vClipId.isEmpty());
+        QVERIFY(tl.findClip(vClipId).value(QStringLiteral("filmstripFrames")).toStringList().size() >= 6);
+
+        // Extract audio from video-1.mp4 onto audio track
+        QVERIFY(mm.extractAudioFromSelectedClip());
+        mm.waitForIdle(20000);
+        bool foundExtractedWav = false;
+        for (const auto& t : tl.rawTracks()) {
+            if (t.kind != TrackKind::Audio) continue;
+            for (const auto& c : t.clips) {
+                if (c.sourcePath.endsWith(QStringLiteral(".wav")) && QFile::exists(c.sourcePath)) {
+                    foundExtractedWav = true;
+                    QCOMPARE(c.startTicks, 0LL);
+                }
+            }
+        }
+        QVERIFY(foundExtractedWav);
+
+        // Save/reopen preserves filmstripFrames
+        const QString projPath = proj.projectPath();
+        QVERIFY(proj.saveProject());
+        ProjectModel proj2(&stack, &tl, &db);
+        QVERIFY(proj2.openProject(projPath));
+        bool hasPersistedFilmstrip = false;
+        for (const auto& t : tl.rawTracks()) {
+            for (const auto& c : t.clips) {
+                if (c.kind == QStringLiteral("video") && c.filmstripFrames.size() >= 6) {
+                    hasPersistedFilmstrip = true;
+                }
+            }
+        }
+        QVERIFY(hasPersistedFilmstrip);
+
+        // Proxy generation test on video-1.mp4 (fast ultrafast 540p)
+        mm.generateProxyForMedia(v1Id);
+        mm.waitForIdle(45000);
+        const QString proxyPath = proj.findMediaItem(v1Id).value(QStringLiteral("proxyPath")).toString();
+        QVERIFY(!proxyPath.isEmpty());
+        QVERIFY(QFile::exists(proxyPath));
+        QVERIFY(mm.toggleUseProxy(v1Id));
+        QCOMPARE(mm.activePlaybackPath(v1Id), proxyPath);
+
         db.close();
     }
 };

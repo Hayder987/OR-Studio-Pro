@@ -31,11 +31,11 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 3 — Media System
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P3-01 | FFprobe metadata & import | Single/multi file + folder import, duplicate detection (hash/size/path), bins/favorites/search/filters, relink missing | P2-02 | Imports all `sample-media/` files accurately (H.264, AV1 10-bit, MP3, JPG, AVIF, SRT/VTT) | In Progress |
-| P3-02 | Async thumbnail & filmstrip generator | Background FFmpeg thumbnail + tiled filmstrip cache keyed by media hash | P3-01 | Video/image thumbnails & clip filmstrips display without UI stall | Pending |
-| P3-03 | Async waveform peak generator | Background FFmpeg PCM decode → min/max peak arrays cached for timeline clips | P3-01 | Real waveforms render on MP3 & video audio tracks | Pending |
-| P3-04 | Proxy media generator | Optional lower-res H.264 proxy for AV1 10-bit/heavy footage + toggle | P3-01 | Proxy created & switchable without mutating originals | Pending |
-| P3-05 | Media browser UX & M3 push | Drag-and-drop import, grid/list toggle, drag from browser to timeline, tests, commit & push | P3-02, P3-03 | All real sample-media imports tested, pushed | Pending |
+| P3-01 | FFprobe metadata & import | Single/multi file + folder import, duplicate detection (hash/size/path), bins/favorites/search/filters, relink missing | P2-02 | Imports all `sample-media/` files accurately (H.264, AV1 10-bit, MP3, JPG, AVIF, SRT/VTT) | Done |
+| P3-02 | Async thumbnail & filmstrip generator | Background FFmpeg thumbnail + tiled filmstrip cache keyed by media hash | P3-01 | Video/image thumbnails & clip filmstrips display without UI stall | Done |
+| P3-03 | Async waveform peak generator | Background FFmpeg PCM decode → min/max peak arrays cached for timeline clips | P3-01 | Real waveforms render on MP3 & video audio tracks | Done |
+| P3-04 | Proxy media generator | Optional lower-res H.264 proxy for AV1 10-bit/heavy footage + toggle | P3-01 | Proxy created & switchable without mutating originals | Done |
+| P3-05 | Media browser UX & M3 push | Drag-and-drop import, grid/list toggle, drag from browser to timeline, tests, commit & push | P3-02, P3-03 | All real sample-media imports tested, pushed | Done |
 
 ## Phase 4 — Timeline & Editing Engine
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
