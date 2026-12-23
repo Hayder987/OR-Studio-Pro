@@ -48,7 +48,7 @@ Modular CMake targets / directories:
 - `ui/` — Qt Quick/QML theme tokens, custom components, Welcome screen, TopBar, LeftRail, MediaBrowser, ProgramMonitor, Inspector, Timeline (strictly matching reference), ExportDialog, AgentTerminalPanel, Settings.
 - `resources/` — Original SVG icons, app `.ico`, QML resources, shader HLSL files.
 - `tests/` — Focused QtTest / C++ unit & integration tests (core, project JSON, timeline edits, SRT/VTT, media probe, export verify).
-- `packaging/` — `windeployqt` portable staging script, installer config (WiX when installed), notices/licenses.
+- `packaging/` — `stage_portable.ps1` (`windeployqt` portable staging into `dist/ORStudioPro-portable/`), `ORStudioPro.wxs` (WiX v4 MSI installer definition w/ Start Menu, Desktop & `.orsp` association; build when WiX is installed), root `THIRD_PARTY_NOTICES.md`.
 
 ## 5. UI/UX Design System & Mandatory References
 - **Mandatory Visual References (in `ref-ui-sample/`):**

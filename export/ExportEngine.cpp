@@ -130,7 +130,7 @@ void ExportEngine::probeEncoders() {
         const bool isHw = id.contains(QStringLiteral("_amf")) || id.contains(QStringLiteral("_nvenc")) || id.contains(QStringLiteral("_mf"));
         if (isHw && !verifyHardwareEncoder(id)) {
             Logger::info(QStringLiteral("export"),
-                         QStringLiteral("Hardware encoder '%1' listed by FFmpeg but unavailable on this GPU/driver — skipped").arg(id));
+                         QStringLiteral("Hardware encoder '%1' listed by FFmpeg but unavailable on this GPU/driver - skipped").arg(id));
             continue;
         }
         m_videoEncoders.append(QVariantMap{

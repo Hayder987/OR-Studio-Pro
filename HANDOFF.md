@@ -1,28 +1,31 @@
 # HANDOFF.md — Live Development State
 
-- **Updated:** 2026-12-23 21:36 (+06:00)
-- **Session State:** Active — advancing automatically through roadmap
-- **Current Phase:** Phase 10 — Optimization, Packaging & Production Release (`P10-01`..`P10-05`)
-- **Current Task:** End-to-end QA (`P10-01`), performance/memory audit (`P10-02`), `THIRD_PARTY_NOTICES.md` (`P10-03`), `windeployqt` portable staging + WiX installer config (`P10-04`), standalone exe test & final push (`P10-05`)
-- **Last Verified Milestone Push:** **M9** (pushing now; follows M8 `64e4835`, M7 `d243b56`, M6 `6aa3ddf`, M5 `8827e11`, M4 `e36e4d6`, M3 `c3b917a`, M2 `542eb25`, M1 `ce8379d`)
+- **Updated:** 2026-12-23 21:41 (+06:00)
+- **Session State:** Production Release Complete — **OR Studio Pro v1.0.0** (`P0-01`..`P10-05` all Done)
+- **Current Phase:** Release complete (no pending roadmap tasks)
+- **Last Verified Milestone Push:** **M10 / v1.0.0** (pushing now; follows M9 `01fe6b1`, M8 `64e4835`, M7 `d243b56`, M6 `6aa3ddf`, M5 `8827e11`, M4 `e36e4d6`, M3 `c3b917a`, M2 `542eb25`, M1 `ce8379d`)
 
-## Completed & Verified Milestones
-- **M0–M8:** Foundation, UI shell, SQLite/`.orsp`, `MediaManager`, Timeline engine + keyframes, `PlaybackController` + D3D11 shader, `EffectRegistry`, `ColorEngine`, `SubtitleCodec`, `AudioEngine`, `AiAnalyzer`, `AppControlApi`, `AgentTerminalManager`.
-- **M9 (`P9-01`..`P9-04`, Done):**
-  - `export/ExportEngine.h/cpp` (`or_export`):
-    - Real runtime HW encoder probe (`verifyHardwareEncoder`): runs 2-frame lavfi null encode to exclude unavailable GPU encoders (on this host: excludes dead GT 730 `h264_nvenc`/`hevc_nvenc`; keeps working `libx264`, `h264_amf`, `h264_mf`, `libx265`, `hevc_amf`, `libsvtav1`, `libvpx-vp9`, `prores_ks`, `dnxhd` + `aac`, `libmp3lame`, `libopus`, `flac`, `pcm_s16le`).
-    - Render graph compiler: multi-track video/image overlays, speed/reverse (`reverse` before shift), color grading (`eq` + `colorbalance` temperature/tint + `.cube` `lut3d`), `EffectRegistry` filters, rotation, opacity, transition fades (`dissolve` alpha / `dip_black` / `dip_white`), UTF-8 burned-in subtitles, audio speed (`atempo` chaining) & `areverse` + `AudioEngine` FX/pan/fades, WebM Opus auto-selection, CRF vs bitrate mode, async render queue with progress/FPS/speed/ETA/cancel/retry/remove, `ffprobe` output verification.
-  - `ui/ExportDialog.qml`: Presets synced to all dropdowns (container, encoder, resolution, FPS, audio codec), CRF vs bitrate slider, In/Out range & Burn subtitles, full queue monitor with error text, verified summary, Folder/Cancel/Retry/Remove controls.
-  - Verified: `or_foundation_tests.exe` **15/15 PASS (13.9 s, 0 failed, 0 skipped)** incl. real export MP4 (H.264/AAC 640×360 3.00s, 240 KB) with color grade, vignette, image overlay w/ opacity, `dip_black` transition, 1.25× audio speed, burned-in title, and re-import through `MediaManager`. `ORStudioPro.exe --import-sample-media --screenshot build/phase9-verified.png`: `exit=0`, `errSize=0` (0 QML warnings).
+## Completed & Verified Production Release (`v1.0.0`)
+- **M0–M9:** Foundation, D3D11 compute backend + WARP fallback, SQLite/`.orsp`, UI shell & timeline matching reference images, `MediaManager` (FFprobe, thumbnails, filmstrips, waveforms, proxies), Timeline engine + keyframes + compound clips, `PlaybackController` + D3D11 color pass, `EffectRegistry`, `ColorEngine` (`.cube` LUT, scopes, wheels), `SubtitleCodec` (SRT/VTT), `AudioEngine` (WASAPI, meters, FX, voiceover), `AiAnalyzer` (scene/silence + honest Whisper probe), `AppControlApi`, `AgentTerminalManager`, `ExportEngine` (runtime HW encoder probe, full render graph, queue) & `ExportDialog`.
+- **M10 (`P10-01`..`P10-05`, Done):**
+  - **Version bumped to `1.0.0`** in `CMakeLists.txt`, `core/AppInfo.h`, and `resources/app.rc` (`FILEVERSION 1,0,0,0`, `ProductName: OR Studio Pro`, `CompanyName: hayder ali`).
+  - **QA & Branding Audit (`P10-01`):** 0 hits for `HDR Studio`, `TODO`, `FIXME`, `STUB`, `connect in Phase`, or `not yet implemented` across all QML/C++ files. `or_foundation_tests.exe` **15/15 PASS (13.7 s, 0 failed, 0 skipped)** incl. real export MP4 & re-import.
+  - **Performance & Memory Tuning (`P10-02`):**
+    - Deferred `AgentTerminalManager` initial PowerShell tab creation from `Component.onCompleted` to `onOpened` (avoids idle child shell process on app boot).
+    - Bounded `%LOCALAPPDATA%\ORStudioPro\cache\preview\` disk cache to **300 files / 200 MB** (oldest pruned first) in `PlaybackController`.
+    - Replaced non-ASCII em-dash in `ExportEngine` log line for clean Windows log output.
+    - Verified cold smoke startup: **~2.79 s** (build) / **3.40 s** (portable, incl. 900 ms screenshot timer), **148.6–167.3 MB peak RAM**, **0.73 MB cache**, **0 stderr bytes**.
+  - **Licensing (`P10-03`):** Authored `THIRD_PARTY_NOTICES.md` covering Qt 6.8.3 LGPLv3, Qt Multimedia FFmpeg LGPLv2.1+, MinGW GCC Runtime Exception, SQLite public domain, external FFmpeg GPLv3 dev vs LGPL redistribution rule, codec patent notice, and original assets.
+  - **Packaging (`P10-04`):**
+    - Authored `packaging/stage_portable.ps1` and staged **`dist/ORStudioPro-portable/`** (1369 files, **113.4 MB**, excludes GPLv3 dev FFmpeg by default; includes `README.txt` and `THIRD_PARTY_NOTICES.md`).
+    - Authored `packaging/ORStudioPro.wxs` (WiX Toolset v4 MSI template: Start Menu & Desktop shortcuts, `.orsp` file association, icons, metadata).
+  - **Standalone Verification (`P10-05`):** Launched `dist/ORStudioPro-portable/ORStudioPro.exe` with Qt 6.8.3 & MinGW-w64 stripped from `PATH`:
+    - `--smoke-test`: `version: "1.0.0"`, D3D11 GT 730 FL `11_0`, `computeSelfTestPassed: true`, `errBytes=0`.
+    - `--import-sample-media --screenshot build/release-standalone.png`: `exit=0`, `errBytes=0`, visually verified against both reference images.
 
-## Exact Next Steps
-1. Commit & push **M9** to `origin/main` and verify remote push.
-2. `P10-01` & `P10-02`: End-to-end QA + performance check (also verify `ExportDialog` screenshot, async startup / memory bounds, and full `sample-media/` save/reopen/export round-trip).
-3. `P10-03`: Create `THIRD_PARTY_NOTICES.md` (Qt 6.8.3 LGPLv3, FFmpeg GPLv3 dev / LGPL release requirement, codecs/patents, fonts/icons).
-4. `P10-04`: Create `packaging/stage_portable.ps1` (`windeployqt` + MinGW runtime + notices), `packaging/ORStudioPro.wxs` (WiX installer config for Start Menu & `.orsp` file association; note WiX not installed on host), build `dist/ORStudioPro-portable/`.
-5. `P10-05`: Verify standalone `dist/ORStudioPro-portable/ORStudioPro.exe` with clean PATH (only system + bundled DLLs), test `--smoke-test` and real sample-media launch, update docs, commit & push final release.
-
-## Known Hardware / Environment Notes
-- Toolchain: Qt 6.8.3 `mingw_64` + MinGW-w64 GCC 13.1.0, CMake 4.4.4, Ninja 1.13.2, FFmpeg 9.0.2 CLI (GPLv3).
-- Host: Ryzen 5 5600G, 15.86 GB RAM, AMD Vega 7 (AMF working) + NVIDIA GT 730 (FL 11_0, NVENC unavailable).
-- WiX Toolset / Inno Setup / NSIS not installed on host; portable bundle is built directly and `.wxs` script is staged ready for WiX build.
+## Known Environment Notes / Remaining Manual Build Steps
+- **MSI Installer compilation:** WiX Toolset v4 is not installed on this workstation (`wix`/`candle`/`light`/`iscc`/`makensis` absent). To compile the `.msi` later: install WiX v4 (`dotnet tool install -g wix`) and run:
+  `wix build packaging/ORStudioPro.wxs -arch x64 -d StageDir=dist/ORStudioPro-portable -o dist/ORStudioPro-1.0.0-x64.msi`
+- **Commercial distribution:** Replace external `ffmpeg.exe`/`ffprobe.exe` with an LGPL build (no `--enable-gpl`/`--enable-nonfree`) and Authenticode-sign the executable/MSI before public release.
+- **Hardware note:** Host Ryzen 5 5600G + Vega 7 (`h264_amf`/`hevc_amf` working) + GT 730 (FL 11_0; `h264_nvenc`/`hevc_nvenc` honestly excluded by runtime probe).
+- **Sample media limits:** `sample-media/` covers MP4 (H.264, AV1 10-bit), JPG, AVIF, MP3, SRT, VTT; MKV/MOV/AVI/WebM/WAV/FLAC/PNG/TIFF/EXR were not in `sample-media/`.

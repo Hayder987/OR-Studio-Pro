@@ -37,6 +37,19 @@ PlaybackController::PlaybackController(TimelineModel* timeline, ProjectModel* pr
         connect(m_timeline, &TimelineModel::playheadChanged, this, &PlaybackController::refreshLayers);
         connect(m_timeline, &TimelineModel::timelineChanged, this, &PlaybackController::refreshLayers);
     }
+
+    // Keep disk preview cache bounded (max 300 files / 200 MB, oldest pruned first).
+    const QString previewDir = MediaManager::cacheBaseDir() + QStringLiteral("/preview");
+    if (QDir(previewDir).exists()) {
+        QFileInfoList files = QDir(previewDir).entryInfoList(QDir::Files, QDir::Time); // newest first
+        qint64 totalBytes = 0;
+        for (int i = 0; i < files.size(); ++i) {
+            totalBytes += files[i].size();
+            if (i >= 300 || totalBytes > (200LL * 1024 * 1024)) {
+                QFile::remove(files[i].absoluteFilePath());
+            }
+        }
+    }
     refreshLayers();
 }
 

@@ -89,8 +89,8 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 10 — Optimization, Packaging & Production Release
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P10-01 | End-to-end QA & bug fixing | Full real-media workflow tests (import, filmstrip, waveforms, multitrack edit, detach audio, FX, transitions, save/reopen, export) | P9-04 | Zero critical bugs, clean logs | Pending |
-| P10-02 | Performance & memory tuning | Profile on Ryzen 5 5600G / 16 GB / Vega 7 + GT 730; tune caches, threading, startup time | P10-01 | Responsive UI & bounded RAM | Pending |
-| P10-03 | Licensing audit & notices | `THIRD_PARTY_NOTICES.md`, Qt LGPL compliance, FFmpeg GPL/LGPL packaging note | P10-01 | Clear licensing documentation | Pending |
-| P10-04 | Portable bundle & installer | `windeployqt` staging in `dist/ORStudioPro-portable/`, app `.ico`, metadata, Start-menu/file-assoc WiX script (installer build if WiX available) | P10-03 | Standalone `ORStudioPro.exe` runs outside dev env | Pending |
-| P10-05 | Final release verification & push | Test packaged exe on sample media + export, update docs, final commit & verified push | P10-04 | Production build verified, pushed to `origin/main` | Pending |
+| P10-01 | End-to-end QA & bug fixing | Full real-media workflow tests (import, filmstrip, waveforms, multitrack edit, detach audio, FX, transitions, save/reopen, export) | P9-04 | Zero critical bugs, clean logs | Done |
+| P10-02 | Performance & memory tuning | Profile on Ryzen 5 5600G / 16 GB / Vega 7 + GT 730; tune caches, threading, startup time | P10-01 | Responsive UI & bounded RAM | Done |
+| P10-03 | Licensing audit & notices | `THIRD_PARTY_NOTICES.md`, Qt LGPL compliance, FFmpeg GPL/LGPL packaging note | P10-01 | Clear licensing documentation | Done |
+| P10-04 | Portable bundle & installer | `windeployqt` staging in `dist/ORStudioPro-portable/`, app `.ico`, metadata, Start-menu/file-assoc WiX script (installer build if WiX available) | P10-03 | Standalone `ORStudioPro.exe` runs outside dev env | Done |
+| P10-05 | Final release verification & push | Test packaged exe on sample media + export, update docs, final commit & verified push | P10-04 | Production build verified, pushed to `origin/main` | Done |

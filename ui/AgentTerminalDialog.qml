@@ -16,7 +16,7 @@ Dialog {
     property string lastApiResponse: ""
     property bool allowDestructive: false
 
-    Component.onCompleted: {
+    onOpened: {
         if (agentTerminal.tabs.length === 0) {
             agentTerminal.createTab("powershell");
         }

@@ -1,0 +1,85 @@
+<!--
+  OR Studio Pro v1.0.0 — WiX Toolset v4 Installer Definition
+  Package ID: com.hayderali.orstudiopro
+  Copyright (C) 2026 hayder ali. All rights reserved.
+
+  How to build the MSI installer once WiX Toolset v4 (dotnet tool install -g wix) is installed:
+    1. Run: powershell -ExecutionPolicy Bypass -File packaging/stage_portable.ps1
+    2. Build: wix build packaging/ORStudioPro.wxs -arch x64 -d StageDir=dist/ORStudioPro-portable -o dist/ORStudioPro-1.0.0-x64.msi
+    3. Sign the MSI and ORStudioPro.exe with your Authenticode certificate before public distribution.
+
+  Note: WiX Toolset is not installed on the current dev workstation, so this file is ready-to-build.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="OR Studio Pro"
+           Manufacturer="hayder ali"
+           Version="1.0.0"
+           UpgradeCode="{E7C9F4B2-4F58-4B1C-9D31-A2B60C5E1A90}"
+           Scope="perMachine"
+           Language="1033">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of OR Studio Pro is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon.ico" SourceFile="..\resources\icons\or_studio_pro.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPCONTACT" Value="hayderbd4290@gmail.com" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="OR Studio Pro" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="OR Studio Pro" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <!-- Main executable + .orsp project file association -->
+      <Component Id="MainExecutable" Guid="{4F0B7C52-7B9E-4643-8A2C-99E4E4B0C201}">
+        <File Id="ORStudioProExe" Source="$(var.StageDir)\ORStudioPro.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut"
+                    Directory="AppMenuFolder"
+                    Name="OR Studio Pro"
+                    Description="AI-Powered Professional Video Editor"
+                    Icon="AppIcon.ico"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Advertise="no" />
+        </File>
+        <ProgId Id="ORStudioPro.Project" Description="OR Studio Pro Project" Icon="ORStudioProExe">
+          <Extension Id="orsp" ContentType="application/x-orstudiopro-project">
+            <Verb Id="open" Command="Open" TargetFile="ORStudioProExe" Argument="&quot;%1&quot;" />
+          </Extension>
+        </ProgId>
+        <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+      </Component>
+
+      <!-- Harvest remaining staged Qt DLLs, QML modules, plugins, notices, and README -->
+      <Files Include="$(var.StageDir)\**">
+        <Exclude Files="$(var.StageDir)\ORStudioPro.exe" />
+      </Files>
+    </ComponentGroup>
+
+    <ComponentGroup Id="DesktopShortcutGroup" Directory="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="{9128E6C3-45A1-44F2-B410-124B0E3F8D15}">
+        <Shortcut Id="DesktopAppShortcut"
+                  Name="OR Studio Pro"
+                  Target="[INSTALLFOLDER]ORStudioPro.exe"
+                  Icon="AppIcon.ico"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\hayderali\ORStudioPro"
+                       Name="DesktopShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="OR Studio Pro" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="DesktopShortcutGroup" />
+    </Feature>
+  </Package>
+</Wix>
