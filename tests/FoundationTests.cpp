@@ -1,3 +1,6 @@
+#include "agent/AgentTerminalManager.h"
+#include "agent/AppControlApi.h"
+#include "ai/AiAnalyzer.h"
 #include "audio/AudioEngine.h"
 #include "color/ColorEngine.h"
 #include "core/CommandStack.h"
@@ -636,6 +639,77 @@ private slots:
         QCOMPARE(loaded.value(QStringLiteral("eqLow")).toDouble(), 3.5);
         QCOMPARE(loaded.value(QStringLiteral("pan")).toDouble(), -0.5);
         QCOMPARE(loaded.value(QStringLiteral("limiterEnabled")).toBool(), true);
+    }
+
+    void testPhase8AiAndControlApi() {
+        // 1. FFmpeg log parsers
+        const auto scenes = AiAnalyzer::parseSceneTimestamps(QStringLiteral("pts_time:1.250000 n:3\npts_time:4.750000 n:4"));
+        QCOMPARE(scenes.size(), 2);
+        QVERIFY(std::abs(scenes[1] - 4.75) < 0.01);
+
+        const auto silences = AiAnalyzer::parseSilenceRegions(
+            QStringLiteral("silence_start: 1.0\nsilence_end: 2.5 | silence_duration: 1.5\nsilence_start: 5.2\nsilence_end: 6.0"));
+        QCOMPARE(silences.size(), 2);
+        QVERIFY(std::abs(silences[0].endSec - silences[0].startSec - 1.5) < 0.01);
+
+        // 2. AppControlApi validation, undo/redo, destructive guard
+        CommandStack cs;
+        TimelineModel tl(&cs);
+        ProjectModel proj(&cs, &tl, nullptr);
+        proj.createProject({{QStringLiteral("name"), QStringLiteral("ApiTest")}});
+        EffectRegistry fx;
+        AiAnalyzer ai(&tl, QString());
+        AppControlApi api(&cs, &proj, &tl, nullptr, nullptr, &fx, &ai);
+
+        // Invalid JSON rejected
+        const auto bad = QJsonDocument::fromJson(api.executeJson(QStringLiteral("{bad")).toUtf8()).object();
+        QCOMPARE(bad.value(QStringLiteral("ok")).toBool(), false);
+
+        // State query works
+        const auto st = QJsonDocument::fromJson(api.executeJson(QStringLiteral("{\"action\":\"get_state\"}")).toUtf8()).object();
+        QCOMPARE(st.value(QStringLiteral("ok")).toBool(), true);
+        QCOMPARE(st.value(QStringLiteral("state")).toObject().value(QStringLiteral("projectName")).toString(), QStringLiteral("ApiTest"));
+
+        // Add title + effect via API
+        const auto addRes = QJsonDocument::fromJson(
+            api.executeJson(QStringLiteral("{\"action\":\"add_text_clip\",\"args\":{\"text\":\"Hello AI\",\"durationSec\":3}}")).toUtf8()).object();
+        QCOMPARE(addRes.value(QStringLiteral("ok")).toBool(), true);
+        const QString cid = addRes.value(QStringLiteral("clipId")).toString();
+        QVERIFY(!cid.isEmpty());
+
+        const auto fxRes = QJsonDocument::fromJson(
+            api.executeJson(QStringLiteral("{\"action\":\"add_effect\",\"args\":{\"clipId\":\"%1\",\"effectId\":\"vignette\"}}").arg(cid)).toUtf8()).object();
+        QCOMPARE(fxRes.value(QStringLiteral("ok")).toBool(), true);
+
+        // Destructive action blocked without confirmation
+        const auto blocked = QJsonDocument::fromJson(
+            api.executeJson(QStringLiteral("{\"action\":\"delete_clip\"}"), false).toUtf8()).object();
+        QCOMPARE(blocked.value(QStringLiteral("ok")).toBool(), false);
+        QCOMPARE(blocked.value(QStringLiteral("requiresConfirmation")).toBool(), true);
+
+        // Allowed when confirmed
+        const auto delOk = QJsonDocument::fromJson(
+            api.executeJson(QStringLiteral("{\"action\":\"delete_clip\"}"), true).toUtf8()).object();
+        QCOMPARE(delOk.value(QStringLiteral("ok")).toBool(), true);
+
+        // Undo restores deleted clip
+        api.executeJson(QStringLiteral("{\"action\":\"undo\"}"));
+        QVERIFY(!tl.findClip(cid).isEmpty());
+
+        // Real silence detection check on sample-media/video-1.mp4 if FFmpeg present
+        HardwareInfo hw;
+        hw.probe();
+        const QString sampleV1 = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media/video-1.mp4");
+        if (!hw.ffmpegPath().isEmpty() && QFileInfo::exists(sampleV1)) {
+            AiAnalyzer liveAi(&tl, hw.ffmpegPath());
+            QVERIFY(liveAi.capabilities().value(QStringLiteral("sceneDetection")).toBool());
+            const auto realScenes = liveAi.detectScenesSync(sampleV1, 0.30);
+            qInfo() << "Detected scenes in video-1.mp4:" << realScenes.size();
+        }
+
+        // Terminal runtime discovery
+        AgentTerminalManager term;
+        QVERIFY(term.detectedRuntimes().size() >= 5);
     }
 };
 

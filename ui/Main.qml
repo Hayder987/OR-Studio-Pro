@@ -72,7 +72,7 @@ ApplicationWindow {
             onToggleTimeline: root.showTimeline = !root.showTimeline
             onOpenSettings: settingsDlg.open()
             onOpenExport: noticeDlg.showMessage("Export Studio", "Export Studio & FFmpeg render queue connect in Phase 9.")
-            onOpenTerminal: noticeDlg.showMessage("AI Agent Terminal", "Multi-session AI CLI terminal & Application Control API connect in Phase 8. Detected CLIs: " + hwInfo.detectedAiClis.join(", "))
+            onOpenTerminal: agentDlg.open()
             onGoHome: root.showWelcome = true
             onSaveRequested: {
                 if (projectModel.projectPath === "") saveProjDlg.open();
@@ -191,6 +191,7 @@ ApplicationWindow {
 
     SettingsDialog { id: settingsDlg }
     AudioMixerDialog { id: mixerDlg }
+    AgentTerminalDialog { id: agentDlg }
 
     Dialog {
         id: noticeDlg

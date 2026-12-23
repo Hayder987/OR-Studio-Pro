@@ -1,3 +1,6 @@
+#include "agent/AgentTerminalManager.h"
+#include "agent/AppControlApi.h"
+#include "ai/AiAnalyzer.h"
 #include "audio/AudioEngine.h"
 #include "color/ColorEngine.h"
 #include "core/AppInfo.h"
@@ -89,6 +92,10 @@ int main(int argc, char* argv[]) {
     orstudio::PlaybackController playbackController(&timelineModel, &projectModel, &mediaManager,
                                                     &renderBackend, hwInfo.ffmpegPath());
     orstudio::AudioEngine audioEngine(&timelineModel, &mediaManager, &playbackController);
+    orstudio::AiAnalyzer aiAnalyzer(&timelineModel, hwInfo.ffmpegPath());
+    orstudio::AppControlApi appControlApi(&commandStack, &projectModel, &timelineModel,
+                                          &mediaManager, &playbackController, &effectRegistry, &aiAnalyzer);
+    orstudio::AgentTerminalManager agentTerminal;
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
@@ -192,6 +199,9 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("subtitleCodec"), &subtitleCodec);
     engine.rootContext()->setContextProperty(QStringLiteral("playbackController"), &playbackController);
     engine.rootContext()->setContextProperty(QStringLiteral("audioEngine"), &audioEngine);
+    engine.rootContext()->setContextProperty(QStringLiteral("aiAnalyzer"), &aiAnalyzer);
+    engine.rootContext()->setContextProperty(QStringLiteral("appControlApi"), &appControlApi);
+    engine.rootContext()->setContextProperty(QStringLiteral("agentTerminal"), &agentTerminal);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(

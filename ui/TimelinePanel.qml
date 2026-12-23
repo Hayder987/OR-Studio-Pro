@@ -165,10 +165,29 @@ Rectangle {
             }
             ToolButton {
                 implicitWidth: 26; implicitHeight: 26
-                enabled: false
-                ToolTip.visible: hovered; ToolTip.text: "Smart Auto-Cut (Phase 8)"
-                background: Rectangle { radius: 4; color: "transparent" }
-                contentItem: OrIcon { name: "wand"; color: Theme.textMuted; width: 14; height: 14; anchors.centerIn: parent }
+                enabled: timelineModel.selectedClipId !== "" || !aiAnalyzer.busy
+                onClicked: aiMenu.open()
+                ToolTip.visible: hovered; ToolTip.text: aiAnalyzer.busy ? aiAnalyzer.statusText : "AI Tools (Scene Detect, Silence Detect, Voice Cleanup)"
+                background: Rectangle { radius: 4; color: aiAnalyzer.busy ? Theme.accentSubtle : (parent.hovered ? Theme.bgHover : "transparent") }
+                contentItem: OrIcon { name: "wand"; color: aiAnalyzer.busy ? Theme.accentHover : Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
+                Menu {
+                    id: aiMenu
+                    MenuItem {
+                        text: "Detect Scene Cuts → Markers"
+                        enabled: timelineModel.selectedClipId !== ""
+                        onTriggered: aiAnalyzer.detectScenesIntoMarkers(timelineModel.selectedClipId, 0.30)
+                    }
+                    MenuItem {
+                        text: "Detect Silence → Markers"
+                        enabled: timelineModel.selectedClipId !== ""
+                        onTriggered: aiAnalyzer.detectSilenceIntoMarkers(timelineModel.selectedClipId, -35.0, 0.5)
+                    }
+                    MenuItem {
+                        text: "Apply Voice Cleanup Preset"
+                        enabled: timelineModel.selectedClipId !== ""
+                        onTriggered: aiAnalyzer.applyVoiceCleanupPreset(timelineModel.selectedClipId)
+                    }
+                }
             }
 
             Item { Layout.fillWidth: true }

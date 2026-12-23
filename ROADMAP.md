@@ -73,10 +73,10 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 8 — AI Editing & Agent Terminal Workspace
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P8-01 | AI analysis tools | Real FFmpeg-based scene detection, silence detection, audio cleanup presets; honest capability detection for Whisper/auto-captions & unavailable models | P3-01, P4-01 | Scene/silence cuts populate markers/clips from real sample video | Pending |
-| P8-02 | Application Control API | Structured JSON command dispatcher covering project/media/timeline/tracks/clips/effects/text/audio/color/preview/export, validation, undo/redo, safety confirmation | P4-02, P6-01 | API commands execute safely & sync UI live | Pending |
-| P8-03 | Floating/dockable AI CLI Terminal | Runtime detection (OpenCode, Claude, Gemini, Codex, AGY), multi-tab sessions, history, resize/dock/undock, cancel/status, live API bridge | P8-02 | Launches detected local CLIs using user's own auth | Pending |
-| P8-04 | AI & Agent verification & M8 push | Safety tests, command validation, destructive-op confirmation, commit & push | P8-03 | Verified safely, pushed | Pending |
+| P8-01 | AI analysis tools | Real FFmpeg-based scene detection, silence detection, audio cleanup presets; honest capability detection for Whisper/auto-captions & unavailable models | P3-01, P4-01 | Scene/silence cuts populate markers/clips from real sample video | Done |
+| P8-02 | Application Control API | Structured JSON command dispatcher covering project/media/timeline/tracks/clips/effects/text/audio/color/preview/export, validation, undo/redo, safety confirmation | P4-02, P6-01 | API commands execute safely & sync UI live | Done |
+| P8-03 | Floating/dockable AI CLI Terminal | Runtime detection (OpenCode, Claude, Gemini, Codex, AGY), multi-tab sessions, history, resize/dock/undock, cancel/status, live API bridge | P8-02 | Launches detected local CLIs using user's own auth | Done |
+| P8-04 | AI & Agent verification & M8 push | Safety tests, command validation, destructive-op confirmation, commit & push | P8-03 | Verified safely, pushed | Done |
 
 ## Phase 9 — Export & Rendering Studio
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |

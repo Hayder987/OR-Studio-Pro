@@ -146,6 +146,24 @@ if(WIN32)
     target_link_libraries(or_audio PUBLIC ole32 uuid)
 endif()
 
+# --- ai library ---
+add_library(or_ai STATIC
+    ai/AiAnalyzer.h
+    ai/AiAnalyzer.cpp
+)
+target_include_directories(or_ai PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_ai PUBLIC or_core or_timeline Qt6::Core Qt6::Concurrent)
+
+# --- agent library ---
+add_library(or_agent STATIC
+    agent/AppControlApi.h
+    agent/AppControlApi.cpp
+    agent/AgentTerminalManager.h
+    agent/AgentTerminalManager.cpp
+)
+target_include_directories(or_agent PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_agent PUBLIC or_core or_project or_timeline or_media or_playback or_effects or_ai Qt6::Core)
+
 # --- executable ---
 set(APP_RESOURCES resources/app.qrc)
 if(WIN32)
@@ -171,6 +189,8 @@ target_link_libraries(ORStudioPro PRIVATE
     or_motion
     or_playback
     or_audio
+    or_ai
+    or_agent
     Qt6::Core
     Qt6::Gui
     Qt6::Qml
@@ -212,6 +232,8 @@ target_link_libraries(or_foundation_tests PRIVATE
     or_motion
     or_playback
     or_audio
+    or_ai
+    or_agent
     Qt6::Core
     Qt6::Gui
     Qt6::Sql
