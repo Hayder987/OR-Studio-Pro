@@ -4,6 +4,7 @@
 #include "core/Logger.h"
 #include "core/Settings.h"
 #include "media/MediaManager.h"
+#include "playback/PlaybackController.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
 #include "storage/StorageDb.h"
@@ -78,6 +79,8 @@ int main(int argc, char* argv[]) {
     orstudio::ProjectModel projectModel(&commandStack, &timelineModel, &storageDb);
     orstudio::MediaManager mediaManager(&projectModel, &timelineModel, &storageDb,
                                         hwInfo.ffmpegPath(), hwInfo.ffprobePath());
+    orstudio::PlaybackController playbackController(&timelineModel, &projectModel, &mediaManager,
+                                                    &renderBackend, hwInfo.ffmpegPath());
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
@@ -147,6 +150,8 @@ int main(int argc, char* argv[]) {
                 }
             }
             timelineModel.setPlayheadTicks(120000LL);
+            playbackController.refreshLayers();
+            playbackController.waitForPreviewFrame(8000);
             commandStack.markClean();
         }
     } else if (parser.isSet(editorDemoOpt)) {
@@ -174,6 +179,7 @@ int main(int argc, char* argv[]) {
     engine.rootContext()->setContextProperty(QStringLiteral("timelineModel"), &timelineModel);
     engine.rootContext()->setContextProperty(QStringLiteral("projectModel"), &projectModel);
     engine.rootContext()->setContextProperty(QStringLiteral("mediaManager"), &mediaManager);
+    engine.rootContext()->setContextProperty(QStringLiteral("playbackController"), &playbackController);
 
     const QUrl url(QStringLiteral("qrc:/ui/Main.qml"));
     QObject::connect(

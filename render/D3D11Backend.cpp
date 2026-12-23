@@ -1,6 +1,11 @@
 #include "render/D3D11Backend.h"
 #include "core/Logger.h"
 
+#include <QMutexLocker>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+
 #ifdef Q_OS_WIN
 #include <d3dcompiler.h>
 #include <vector>
@@ -26,6 +31,45 @@ QString featureLevelToString(D3D_FEATURE_LEVEL fl) {
 bool isHardwareUsableAdapter(const DXGI_ADAPTER_DESC1& desc) {
     return (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0;
 }
+#endif
+
+#ifdef Q_OS_WIN
+constexpr const char* kFullColorGradeCsHlsl = R"(
+cbuffer GradeParams : register(b0) {
+    float exposure;
+    float contrast;
+    float highlights;
+    float shadows;
+    float saturation;
+    float temperature;
+    float opacity;
+    float pad0;
+};
+
+Texture2D<float4> InputTex : register(t0);
+RWTexture2D<float4> OutputTex : register(u0);
+
+[numthreads(8, 8, 1)]
+void CSMain(uint3 dtid : SV_DispatchThreadID) {
+    uint w, h;
+    OutputTex.GetDimensions(w, h);
+    if (dtid.x >= w || dtid.y >= h) return;
+
+    float4 px = InputTex.Load(int3(dtid.xy, 0));
+    float3 c = px.rgb * exp2(exposure);
+    c = (c - 0.5f) * contrast + 0.5f;
+    float luma = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    float shMask = saturate(1.0f - luma * 2.0f);
+    float hiMask = saturate((luma - 0.5f) * 2.0f);
+    c += shMask * shadows * 0.25f;
+    c += hiMask * highlights * 0.25f;
+    c.r += temperature * 0.12f;
+    c.b -= temperature * 0.12f;
+    luma = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
+    c = lerp(float3(luma, luma, luma), c, saturation);
+    OutputTex[dtid.xy] = float4(saturate(c), saturate(px.a * opacity));
+}
+)";
 #endif
 
 constexpr const char* kColorAdjustCsHlsl = R"(
@@ -194,7 +238,10 @@ bool D3D11Backend::initialize(int preferredAdapterIndex, bool forceSoftware) {
 }
 
 void D3D11Backend::shutdown() {
+    QMutexLocker locker(&m_contextMutex);
 #ifdef Q_OS_WIN
+    m_gradeShader.reset();
+    m_gradeShaderAttempted = false;
     if (m_context) {
         m_context->ClearState();
     }
@@ -369,6 +416,170 @@ bool D3D11Backend::runColorAdjustSelfTest() {
 #else
     return false;
 #endif
+}
+
+QImage D3D11Backend::applyColorAdjustCpu(const QImage& input, const ColorAdjustParams& params) {
+    if (input.isNull()) return {};
+    QImage img = input.convertToFormat(QImage::Format_RGBA8888);
+    const float expMult = std::pow(2.0f, params.exposure);
+    const int w = img.width();
+    const int h = img.height();
+
+    for (int y = 0; y < h; ++y) {
+        auto* row = img.scanLine(y);
+        for (int x = 0; x < w; ++x) {
+            float r = (row[x * 4 + 0] / 255.0f) * expMult;
+            float g = (row[x * 4 + 1] / 255.0f) * expMult;
+            float b = (row[x * 4 + 2] / 255.0f) * expMult;
+            float a = (row[x * 4 + 3] / 255.0f);
+
+            r = (r - 0.5f) * params.contrast + 0.5f;
+            g = (g - 0.5f) * params.contrast + 0.5f;
+            b = (b - 0.5f) * params.contrast + 0.5f;
+
+            float luma = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+            const float shMask = std::clamp(1.0f - luma * 2.0f, 0.0f, 1.0f);
+            const float hiMask = std::clamp((luma - 0.5f) * 2.0f, 0.0f, 1.0f);
+            const float deltaTone = shMask * params.shadows * 0.25f + hiMask * params.highlights * 0.25f;
+            r += deltaTone + params.temperature * 0.12f;
+            g += deltaTone;
+            b += deltaTone - params.temperature * 0.12f;
+
+            luma = r * 0.2126f + g * 0.7152f + b * 0.0722f;
+            r = luma + (r - luma) * params.saturation;
+            g = luma + (g - luma) * params.saturation;
+            b = luma + (b - luma) * params.saturation;
+
+            row[x * 4 + 0] = static_cast<uchar>(std::clamp(r, 0.0f, 1.0f) * 255.0f + 0.5f);
+            row[x * 4 + 1] = static_cast<uchar>(std::clamp(g, 0.0f, 1.0f) * 255.0f + 0.5f);
+            row[x * 4 + 2] = static_cast<uchar>(std::clamp(b, 0.0f, 1.0f) * 255.0f + 0.5f);
+            row[x * 4 + 3] = static_cast<uchar>(std::clamp(a * params.opacity, 0.0f, 1.0f) * 255.0f + 0.5f);
+        }
+    }
+    return img;
+}
+
+QImage D3D11Backend::applyColorAdjust(const QImage& input, const ColorAdjustParams& params,
+                                      bool forceCpu, bool* outUsedGpu) {
+    m_lastPassUsedGpu.storeRelease(0);
+    if (outUsedGpu) *outUsedGpu = false;
+    if (input.isNull()) return {};
+
+    // Fast identity short-circuit
+    if (std::abs(params.exposure) < 1e-4f && std::abs(params.contrast - 1.0f) < 1e-4f &&
+        std::abs(params.highlights) < 1e-4f && std::abs(params.shadows) < 1e-4f &&
+        std::abs(params.saturation - 1.0f) < 1e-4f && std::abs(params.temperature) < 1e-4f &&
+        std::abs(params.opacity - 1.0f) < 1e-4f) {
+        return input;
+    }
+
+#ifdef Q_OS_WIN
+    QMutexLocker locker(&m_contextMutex);
+    if (!forceCpu && m_initialized && m_device && m_context && m_caps.supportsComputeShaders) {
+        if (!m_gradeShaderAttempted) {
+            m_gradeShaderAttempted = true;
+            const ShaderCompileResult compiled = compileHlsl(QByteArray(kFullColorGradeCsHlsl), "CSMain", "cs_5_0");
+            if (compiled.ok) {
+                m_device->CreateComputeShader(compiled.bytecode.constData(),
+                                              static_cast<SIZE_T>(compiled.bytecode.size()),
+                                              nullptr, m_gradeShader.put());
+            } else {
+                Logger::warn(QStringLiteral("render.d3d11"), QStringLiteral("Grade shader compile failed: %1").arg(compiled.errorMessage));
+            }
+        }
+        if (m_gradeShader) {
+            QImage rgba = input.convertToFormat(QImage::Format_RGBA8888);
+            const UINT w = static_cast<UINT>(rgba.width());
+            const UINT h = static_cast<UINT>(rgba.height());
+
+            D3D11_TEXTURE2D_DESC inDesc{};
+            inDesc.Width = w;
+            inDesc.Height = h;
+            inDesc.MipLevels = 1;
+            inDesc.ArraySize = 1;
+            inDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            inDesc.SampleDesc.Count = 1;
+            inDesc.Usage = D3D11_USAGE_IMMUTABLE;
+            inDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+            D3D11_SUBRESOURCE_DATA initData{};
+            initData.pSysMem = rgba.constBits();
+            initData.SysMemPitch = static_cast<UINT>(rgba.bytesPerLine());
+
+            ComPtr<ID3D11Texture2D> inTex;
+            ComPtr<ID3D11ShaderResourceView> srv;
+            if (SUCCEEDED(m_device->CreateTexture2D(&inDesc, &initData, inTex.put())) &&
+                SUCCEEDED(m_device->CreateShaderResourceView(inTex.get(), nullptr, srv.put()))) {
+
+                D3D11_TEXTURE2D_DESC outDesc = inDesc;
+                outDesc.Usage = D3D11_USAGE_DEFAULT;
+                outDesc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+
+                ComPtr<ID3D11Texture2D> outTex;
+                ComPtr<ID3D11UnorderedAccessView> uav;
+                if (SUCCEEDED(m_device->CreateTexture2D(&outDesc, nullptr, outTex.put())) &&
+                    SUCCEEDED(m_device->CreateUnorderedAccessView(outTex.get(), nullptr, uav.put()))) {
+
+                    struct CBuffer {
+                        float exposure, contrast, highlights, shadows;
+                        float saturation, temperature, opacity, pad0;
+                    } cbVals{params.exposure, params.contrast, params.highlights, params.shadows,
+                             params.saturation, params.temperature, params.opacity, 0.0f};
+
+                    D3D11_BUFFER_DESC bd{};
+                    bd.ByteWidth = sizeof(CBuffer);
+                    bd.Usage = D3D11_USAGE_IMMUTABLE;
+                    bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+                    D3D11_SUBRESOURCE_DATA cbData{&cbVals, 0, 0};
+                    ComPtr<ID3D11Buffer> cb;
+
+                    if (SUCCEEDED(m_device->CreateBuffer(&bd, &cbData, cb.put()))) {
+                        ID3D11ShaderResourceView* srvs[] = {srv.get()};
+                        ID3D11UnorderedAccessView* uavs[] = {uav.get()};
+                        ID3D11Buffer* cbs[] = {cb.get()};
+                        m_context->CSSetShader(m_gradeShader.get(), nullptr, 0);
+                        m_context->CSSetConstantBuffers(0, 1, cbs);
+                        m_context->CSSetShaderResources(0, 1, srvs);
+                        m_context->CSSetUnorderedAccessViews(0, 1, uavs, nullptr);
+                        m_context->Dispatch((w + 7) / 8, (h + 7) / 8, 1);
+
+                        ID3D11ShaderResourceView* nullSrvs[] = {nullptr};
+                        ID3D11UnorderedAccessView* nullUavs[] = {nullptr};
+                        m_context->CSSetShaderResources(0, 1, nullSrvs);
+                        m_context->CSSetUnorderedAccessViews(0, 1, nullUavs, nullptr);
+
+                        D3D11_TEXTURE2D_DESC sd = outDesc;
+                        sd.Usage = D3D11_USAGE_STAGING;
+                        sd.BindFlags = 0;
+                        sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+                        ComPtr<ID3D11Texture2D> staging;
+                        if (SUCCEEDED(m_device->CreateTexture2D(&sd, nullptr, staging.put()))) {
+                            m_context->CopyResource(staging.get(), outTex.get());
+                            D3D11_MAPPED_SUBRESOURCE mapped{};
+                            if (SUCCEEDED(m_context->Map(staging.get(), 0, D3D11_MAP_READ, 0, &mapped))) {
+                                QImage outImg(rgba.size(), QImage::Format_RGBA8888);
+                                const auto* srcPtr = static_cast<const uchar*>(mapped.pData);
+                                for (UINT y = 0; y < h; ++y) {
+                                    std::memcpy(outImg.scanLine(static_cast<int>(y)),
+                                                srcPtr + static_cast<size_t>(y) * mapped.RowPitch,
+                                                static_cast<size_t>(w) * 4);
+                                }
+                                m_context->Unmap(staging.get(), 0);
+                                const bool usedGpu = !m_caps.isSoftwareFallback;
+                                m_lastPassUsedGpu.storeRelease(usedGpu ? 1 : 0);
+                                if (outUsedGpu) *outUsedGpu = usedGpu;
+                                return outImg;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+#else
+    Q_UNUSED(forceCpu);
+#endif
+    return applyColorAdjustCpu(input, params);
 }
 
 } // namespace orstudio

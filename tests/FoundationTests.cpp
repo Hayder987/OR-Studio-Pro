@@ -3,13 +3,16 @@
 #include "core/Logger.h"
 #include "core/RationalTime.h"
 #include "media/MediaManager.h"
+#include "playback/PlaybackController.h"
 #include "project/ProjectModel.h"
 #include "render/D3D11Backend.h"
 #include "storage/StorageDb.h"
 #include "timeline/TimelineModel.h"
 
+#include <QColor>
 #include <QDir>
 #include <QFile>
+#include <QImage>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -426,6 +429,92 @@ private slots:
         QVERIFY(tl.expandCompoundClip(compId));
         QVERIFY(!tl.findClip(c1).isEmpty());
         QVERIFY(!tl.findClip(c2).isEmpty());
+
+        db.close();
+    }
+
+    void playbackAndD3D11ColorPass() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        // D3D11 GPU shader + CPU fallback equivalence test
+        QImage src(32, 32, QImage::Format_RGBA8888);
+        src.fill(QColor(64, 100, 140, 255));
+        D3D11Backend::ColorAdjustParams gp{1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f};
+        const QImage cpuImg = D3D11Backend::applyColorAdjustCpu(src, gp);
+        QVERIFY(cpuImg.pixelColor(0, 0).red() > 120 && cpuImg.pixelColor(0, 0).red() < 136);
+
+        D3D11Backend backend;
+        QVERIFY(backend.initialize(-1, false));
+        const QImage gpuImg = backend.applyColorAdjust(src, gp);
+        QVERIFY(!gpuImg.isNull());
+        QVERIFY(std::abs(gpuImg.pixelColor(0, 0).red() - cpuImg.pixelColor(0, 0).red()) <= 3);
+
+        // PlaybackController active layer, z-order & frame-extract test on real sample-media
+        const QString sampleDir = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media");
+        if (!QDir(sampleDir).exists()) {
+            backend.shutdown();
+            QSKIP("sample-media directory not present");
+        }
+        HardwareInfo hw;
+        hw.probe();
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("m5.db"))));
+        CommandStack stack;
+        TimelineModel tl(&stack);
+        ProjectModel proj(&stack, &tl, &db);
+        proj.createProject({{QStringLiteral("name"), QStringLiteral("Phase5Test")}, {QStringLiteral("location"), dir.path()}});
+        MediaManager mm(&proj, &tl, &db, hw.ffmpegPath(), hw.ffprobePath());
+        QCOMPARE(mm.importFiles({
+            sampleDir + QStringLiteral("/video-1.mp4"),
+            sampleDir + QStringLiteral("/images-1.jpg"),
+            sampleDir + QStringLiteral("/zzzz9999333.mp3")
+        }), 3);
+        mm.waitForIdle(30000);
+
+        const QString vId = proj.findMediaByPath(sampleDir + QStringLiteral("/video-1.mp4")).value(QStringLiteral("id")).toString();
+        const QString iId = proj.findMediaByPath(sampleDir + QStringLiteral("/images-1.jpg")).value(QStringLiteral("id")).toString();
+        const QString aId = proj.findMediaByPath(sampleDir + QStringLiteral("/zzzz9999333.mp3")).value(QStringLiteral("id")).toString();
+        mm.addMediaToTimeline(vId, 0LL, tl.firstTrackIdByKind(QStringLiteral("video")));
+        const QString vClipId = tl.selectedClipId();
+        mm.addMediaToTimeline(iId, 0LL, tl.firstTrackIdByKind(QStringLiteral("image")));
+        mm.addMediaToTimeline(aId, 0LL, tl.firstTrackIdByKind(QStringLiteral("audio")));
+
+        // Keyframe opacity 0.0 -> 1.0 over 2 seconds
+        tl.addOrUpdateKeyframe(vClipId, QStringLiteral("opacity"), 0LL, 0.0, QStringLiteral("linear"));
+        tl.addOrUpdateKeyframe(vClipId, QStringLiteral("opacity"), 120000LL, 1.0, QStringLiteral("linear"));
+
+        PlaybackController pc(&tl, &proj, &mm, &backend, hw.ffmpegPath());
+        pc.seekTicks(60000LL); // 1s
+        // Even with image overlay on upper track, activeVideoClip remains video-1.mp4 and image sits above
+        QCOMPARE(pc.activeVideoClip().value(QStringLiteral("id")).toString(), vClipId);
+        QCOMPARE(pc.activeVisualAboveVideo().size(), 1);
+        QVERIFY(std::abs(pc.activeVideoClip().value(QStringLiteral("evalOpacity")).toDouble() - 0.5) < 0.02);
+        QCOMPARE(pc.activeAudioLayers().size(), 1);
+        QVERIFY(pc.activeAudioLayers().first().toMap().value(QStringLiteral("effectiveGain")).toDouble() > 0.5);
+
+        // Mute silences effective gain
+        pc.setMuted(true);
+        QCOMPARE(pc.activeAudioLayers().first().toMap().value(QStringLiteral("effectiveGain")).toDouble(), 0.0);
+        pc.setMuted(false);
+
+        // Extract graded real frame from video-1.mp4 via active D3D11 backend + CPU fallback check
+        const QString framePngGpu = pc.extractGradedFrameSync(
+            sampleDir + QStringLiteral("/video-1.mp4"), 2.0,
+            {{QStringLiteral("kind"), QStringLiteral("video")}, {QStringLiteral("evalExposure"), 0.5}},
+            480);
+        QVERIFY(!framePngGpu.isEmpty());
+        QVERIFY(QFile::exists(framePngGpu));
+
+        backend.shutdown();
+        const QString framePngCpu = pc.extractGradedFrameSync(
+            sampleDir + QStringLiteral("/video-1.mp4"), 3.0,
+            {{QStringLiteral("kind"), QStringLiteral("video")}, {QStringLiteral("evalExposure"), -0.4}},
+            480);
+        QVERIFY(!framePngCpu.isEmpty());
+        QVERIFY(QFile::exists(framePngCpu));
+        QCOMPARE(pc.lastGradeUsedGpu(), false);
 
         db.close();
     }

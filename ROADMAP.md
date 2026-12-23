@@ -49,10 +49,10 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 5 — Playback & Rendering Pipeline
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P5-01 | Preview playback engine | `PlaybackController`, QtMultimedia/FFmpeg decode, play/pause/step/shuttle/loop/speed, Full/1/2/1/4 preview res | P3-01, P4-01 | Real playback of `video-1.mp4`, `video-2.mp4`, `video-3.mp4` | Pending |
-| P5-02 | Frame cache & timeline compositor | Multi-track frame scheduler, image/video/text/caption overlay compositing on Program monitor + transform handles | P5-01 | Accurate scrubbing & layered compositing | Pending |
-| P5-03 | D3D11 GPU shader pass integration | HLSL SM 5.0 pass execution (scale/transform/blend/opacity/crop) with CPU fallback | P1-03, P5-02 | GPU pass verified on hardware + fallback works | Pending |
-| P5-04 | A/V sync & M5 push | Sync video/audio tracks, mute/solo/volume during playback, tests, commit & push | P5-02 | Smooth playback on Ryzen 5600G/16GB, pushed | Pending |
+| P5-01 | Preview playback engine | `PlaybackController`, QtMultimedia/FFmpeg decode, play/pause/step/shuttle/loop/speed, Full/1/2/1/4 preview res | P3-01, P4-01 | Real playback of `video-1.mp4`, `video-2.mp4`, `video-3.mp4` | Done |
+| P5-02 | Frame cache & timeline compositor | Multi-track frame scheduler, image/video/text/caption overlay compositing on Program monitor + transform handles | P5-01 | Accurate scrubbing & layered compositing | Done |
+| P5-03 | D3D11 GPU shader pass integration | HLSL SM 5.0 pass execution (scale/transform/blend/opacity/crop) with CPU fallback | P1-03, P5-02 | GPU pass verified on hardware + fallback works | Done |
+| P5-04 | A/V sync & M5 push | Sync video/audio tracks, mute/solo/volume during playback, tests, commit & push | P5-02 | Smooth playback on Ryzen 5600G/16GB, pushed | Done |
 
 ## Phase 6 — Effects, Transitions, Motion Graphics & Color
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |

@@ -20,6 +20,10 @@ ApplicationWindow {
     property bool showLeftPanel: true
     property bool showInspector: true
     property bool showTimeline: true
+    property bool monitorMaximized: false
+    property bool _savedLeft: true
+    property bool _savedInsp: true
+    property bool _savedTimeline: true
     property string activeCategory: "media"
 
     // Global keyboard shortcuts
@@ -37,11 +41,14 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+D"; onActivated: if (projectModel.hasProject) timelineModel.duplicateSelectedClips() }
     Shortcut { sequence: "Ctrl+G"; onActivated: if (projectModel.hasProject) timelineModel.groupSelectedClips() }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: if (projectModel.hasProject) timelineModel.ungroupSelectedClips() }
-    Shortcut { sequence: "Space"; onActivated: if (projectModel.hasProject) progMon.isPlaying = !progMon.isPlaying }
-    Shortcut { sequence: "Left"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(-1) }
-    Shortcut { sequence: "Right"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(1) }
-    Shortcut { sequence: "Home"; onActivated: if (projectModel.hasProject) timelineModel.playheadTicks = 0 }
-    Shortcut { sequence: "End"; onActivated: if (projectModel.hasProject) timelineModel.playheadTicks = timelineModel.durationTicks }
+    Shortcut { sequence: "Space"; onActivated: if (projectModel.hasProject) playbackController.togglePlayPause() }
+    Shortcut { sequence: "J"; onActivated: if (projectModel.hasProject) playbackController.shuttle(-1) }
+    Shortcut { sequence: "K"; onActivated: if (projectModel.hasProject) playbackController.shuttle(0) }
+    Shortcut { sequence: "L"; onActivated: if (projectModel.hasProject) playbackController.shuttle(1) }
+    Shortcut { sequence: "Left"; onActivated: if (projectModel.hasProject) playbackController.stepFrames(-1) }
+    Shortcut { sequence: "Right"; onActivated: if (projectModel.hasProject) playbackController.stepFrames(1) }
+    Shortcut { sequence: "Home"; onActivated: if (projectModel.hasProject) playbackController.stop() }
+    Shortcut { sequence: "End"; onActivated: if (projectModel.hasProject) playbackController.seekTicks(timelineModel.durationTicks) }
 
     // Welcome Screen
     WelcomeScreen {
@@ -128,8 +135,25 @@ ApplicationWindow {
 
                     ProgramMonitor {
                         id: progMon
+                        isMaximized: root.monitorMaximized
                         SplitView.fillWidth: true
                         SplitView.minimumWidth: 420
+                        onToggleMaximize: {
+                            if (!root.monitorMaximized) {
+                                root._savedLeft = root.showLeftPanel;
+                                root._savedInsp = root.showInspector;
+                                root._savedTimeline = root.showTimeline;
+                                root.showLeftPanel = false;
+                                root.showInspector = false;
+                                root.showTimeline = false;
+                                root.monitorMaximized = true;
+                            } else {
+                                root.showLeftPanel = root._savedLeft;
+                                root.showInspector = root._savedInsp;
+                                root.showTimeline = root._savedTimeline;
+                                root.monitorMaximized = false;
+                            }
+                        }
                     }
 
                     InspectorPanel {
