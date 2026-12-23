@@ -68,6 +68,8 @@ int main(int argc, char* argv[]) {
     parser.addOption(shotOpt);
     parser.addOption(editorDemoOpt);
     parser.addOption(importSampleOpt);
+    parser.addPositionalArgument(QStringLiteral("project"),
+                                 QStringLiteral("Optional .orsp project file to open on launch."));
     parser.process(app);
 
     orstudio::Settings settings;
@@ -174,6 +176,19 @@ int main(int argc, char* argv[]) {
     } else if (parser.isSet(editorDemoOpt)) {
         const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
         projectModel.loadSamplePreviewLayout(sampleDir);
+    } else if (!parser.positionalArguments().isEmpty()) {
+        const QString candidate = parser.positionalArguments().first();
+        if (candidate.endsWith(QStringLiteral(".orsp"), Qt::CaseInsensitive) && QFileInfo::exists(candidate)) {
+            if (projectModel.openProject(candidate)) {
+                playbackController.refreshLayers();
+                orstudio::Logger::info(QStringLiteral("app"),
+                                       QStringLiteral("Opened project from CLI argument: %1").arg(candidate));
+            } else {
+                orstudio::Logger::warn(QStringLiteral("app"),
+                                       QStringLiteral("Failed to open CLI project '%1': %2")
+                                           .arg(candidate, projectModel.lastError()));
+            }
+        }
     }
 
     QQmlApplicationEngine engine;
