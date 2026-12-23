@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="ui/Main.qml">../ui/Main.qml</file>
+        <file alias="icons/or_studio_pro.svg">icons/or_studio_pro.svg</file>
+    </qresource>
+</RCC>

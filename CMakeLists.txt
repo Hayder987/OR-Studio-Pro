@@ -1,0 +1,123 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(ORStudioPro
+    VERSION 0.1.0
+    DESCRIPTION "OR Studio Pro - AI-Powered Professional Video Editing Software"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTORCC ON)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-Wall -Wextra -Wpedantic)
+elseif(MSVC)
+    add_compile_options(/W4 /permissive- /utf-8)
+endif()
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS
+    Core
+    Gui
+    Qml
+    Quick
+    QuickControls2
+    QuickLayouts
+    QuickDialogs2
+    Multimedia
+    Sql
+    Svg
+    Concurrent
+    Network
+    Test
+)
+
+qt_standard_project_setup()
+
+# --- core library ---
+add_library(or_core STATIC
+    core/AppInfo.h
+    core/RationalTime.h
+    core/Logger.h
+    core/Logger.cpp
+    core/Settings.h
+    core/Settings.cpp
+    core/CommandStack.h
+    core/CommandStack.cpp
+    core/HardwareInfo.h
+    core/HardwareInfo.cpp
+)
+target_include_directories(or_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_core PUBLIC Qt6::Core Qt6::Gui)
+if(WIN32)
+    target_link_libraries(or_core PUBLIC dxgi advapi32)
+endif()
+
+# --- render library ---
+add_library(or_render STATIC
+    render/ComPtr.h
+    render/IRenderBackend.h
+    render/D3D11Backend.h
+    render/D3D11Backend.cpp
+)
+target_include_directories(or_render PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_render PUBLIC or_core Qt6::Core)
+if(WIN32)
+    target_link_libraries(or_render PUBLIC d3d11 dxgi d3dcompiler ole32)
+endif()
+
+# --- executable ---
+set(APP_RESOURCES resources/app.qrc)
+if(WIN32)
+    list(APPEND APP_RESOURCES resources/app.rc)
+endif()
+
+qt_add_executable(ORStudioPro
+    WIN32
+    app/main.cpp
+    ${APP_RESOURCES}
+)
+
+target_include_directories(ORStudioPro PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(ORStudioPro PRIVATE
+    or_core
+    or_render
+    Qt6::Core
+    Qt6::Gui
+    Qt6::Qml
+    Qt6::Quick
+    Qt6::QuickControls2
+    Qt6::QuickLayouts
+    Qt6::QuickDialogs2
+    Qt6::Multimedia
+    Qt6::Sql
+    Qt6::Svg
+    Qt6::Concurrent
+    Qt6::Network
+)
+
+set_target_properties(ORStudioPro PROPERTIES
+    OUTPUT_NAME "ORStudioPro"
+)
+
+if(WIN32 AND MINGW)
+    target_link_options(ORStudioPro PRIVATE -mwindows)
+endif()
+
+# --- tests ---
+enable_testing()
+
+qt_add_executable(or_foundation_tests
+    tests/FoundationTests.cpp
+)
+target_include_directories(or_foundation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(or_foundation_tests PRIVATE
+    or_core
+    or_render
+    Qt6::Core
+    Qt6::Test
+)
+add_test(NAME or_foundation_tests COMMAND or_foundation_tests)
