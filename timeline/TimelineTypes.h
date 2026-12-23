@@ -3,6 +3,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <cstdint>
@@ -42,12 +43,28 @@ inline TrackKind trackKindFromString(const QString& s) {
     return TrackKind::Video;
 }
 
+struct KeyframeItem {
+    QString id;
+    QString property; // "opacity", "scale", "rotation", "posX", "posY", "volume", "exposure", "contrast", "saturation", ...
+    int64_t timeTicks = 0; // relative to clip start (0..durationTicks)
+    double value = 0.0;
+    QString easing = QStringLiteral("linear"); // "linear", "ease_in", "ease_out", "ease_in_out", "hold", "bezier"
+    double bezierX1 = 0.42;
+    double bezierY1 = 0.0;
+    double bezierX2 = 0.58;
+    double bezierY2 = 1.0;
+
+    QJsonObject toJson() const;
+    static KeyframeItem fromJson(const QJsonObject& obj);
+    QVariantMap toVariantMap() const;
+};
+
 struct ClipItem {
     QString id;
     QString trackId;
     QString mediaId;
     QString name;
-    QString kind; // "video", "audio", "image", "text", "subtitle"
+    QString kind; // "video", "audio", "image", "text", "subtitle", "compound"
     QString sourcePath;
     QString thumbnailPath;
     QStringList filmstripFrames; // ordered frame JPG paths for tiled clip filmstrip
@@ -70,6 +87,8 @@ struct ClipItem {
     QString linkedClipId;
     QString groupId;
     bool disabled = false;
+    bool isCompound = false;
+    QJsonArray nestedClips; // saved ClipItem JSON payloads when isCompound == true
 
     // Basic color grading parameters
     double exposure = 0.0;
@@ -79,6 +98,9 @@ struct ClipItem {
     double saturation = 1.0;
     double temperature = 0.0;
 
+    QList<KeyframeItem> keyframes;
+
+    double basePropertyValue(const QString& key) const;
     QJsonObject toJson() const;
     static ClipItem fromJson(const QJsonObject& obj);
     QVariantMap toVariantMap() const;

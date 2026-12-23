@@ -1,6 +1,7 @@
 #include "timeline/TimelineModel.h"
 #include "core/RationalTime.h"
 
+#include <QSet>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
@@ -41,6 +42,28 @@ QString newId(const char* prefix) {
     return QStringLiteral("%1_%2").arg(QLatin1String(prefix), QUuid::createUuid().toString(QUuid::Id128).left(8));
 }
 
+double solveCubicBezier(double t, double x1, double y1, double x2, double y2) {
+    const double u = std::clamp(t, 0.0, 1.0);
+    double s = u;
+    for (int i = 0; i < 8; ++i) {
+        const double inv = 1.0 - s;
+        const double bx = 3.0 * inv * inv * s * x1 + 3.0 * inv * s * s * x2 + s * s * s;
+        const double dbx = 3.0 * inv * inv * x1 + 6.0 * inv * s * (x2 - x1) + 3.0 * s * s * (1.0 - x2);
+        if (std::abs(dbx) < 1e-6) break;
+        s = std::clamp(s - (bx - u) / dbx, 0.0, 1.0);
+    }
+    const double inv = 1.0 - s;
+    return 3.0 * inv * inv * s * y1 + 3.0 * inv * s * s * y2 + s * s * s;
+}
+
+bool trackAcceptsClipKind(TrackKind tk, const QString& kind) {
+    if (kind == QStringLiteral("audio")) return tk == TrackKind::Audio;
+    if (kind == QStringLiteral("text") || kind == QStringLiteral("subtitle")) {
+        return tk == TrackKind::Text || tk == TrackKind::Subtitle;
+    }
+    return tk == TrackKind::Video || tk == TrackKind::Image || tk == TrackKind::Adjustment || tk == TrackKind::Effects;
+}
+
 } // namespace
 
 TimelineModel::TimelineModel(CommandStack* commandStack, QObject* parent)
@@ -53,12 +76,13 @@ void TimelineModel::resetToDefaultLayout() {
     m_tracks.clear();
     m_markers.clear();
     m_playheadTicks = 0;
+    m_inPointTicks = -1;
+    m_outPointTicks = -1;
     m_selectedClipId.clear();
+    m_selectedClipIds.clear();
     m_selectedTrackId.clear();
     m_coverPath.clear();
 
-    // Default stack matching lower-ui-timeline-design.png hierarchy:
-    // Text track -> Graphics/Image overlay -> Overlay Video -> Main Video -> Audio
     auto makeTrack = [](const QString& name, TrackKind kind, int heightPx, bool isMain = false) {
         TrackItem t;
         t.id = newId("trk");
@@ -84,6 +108,8 @@ void TimelineModel::resetToDefaultLayout() {
 QJsonObject TimelineModel::toJson() const {
     QJsonObject o;
     o.insert(QStringLiteral("playheadTicks"), static_cast<double>(m_playheadTicks));
+    o.insert(QStringLiteral("inPointTicks"), static_cast<double>(m_inPointTicks));
+    o.insert(QStringLiteral("outPointTicks"), static_cast<double>(m_outPointTicks));
     o.insert(QStringLiteral("pixelsPerSecond"), m_pixelsPerSecond);
     o.insert(QStringLiteral("snappingEnabled"), m_snappingEnabled);
     o.insert(QStringLiteral("rippleEnabled"), m_rippleEnabled);
@@ -104,6 +130,8 @@ void TimelineModel::loadFromJson(const QJsonObject& obj) {
     m_tracks.clear();
     m_markers.clear();
     m_playheadTicks = static_cast<int64_t>(obj.value(QStringLiteral("playheadTicks")).toDouble(0));
+    m_inPointTicks = static_cast<int64_t>(obj.value(QStringLiteral("inPointTicks")).toDouble(-1));
+    m_outPointTicks = static_cast<int64_t>(obj.value(QStringLiteral("outPointTicks")).toDouble(-1));
     m_pixelsPerSecond = std::clamp(obj.value(QStringLiteral("pixelsPerSecond")).toDouble(110.0), 20.0, 400.0);
     m_snappingEnabled = obj.value(QStringLiteral("snappingEnabled")).toBool(true);
     m_rippleEnabled = obj.value(QStringLiteral("rippleEnabled")).toBool(false);
@@ -125,6 +153,7 @@ void TimelineModel::loadFromJson(const QJsonObject& obj) {
         return;
     }
     m_selectedClipId.clear();
+    m_selectedClipIds.clear();
     m_selectedTrackId = m_tracks.first().id;
     emit timelineChanged();
     emit playheadChanged();
@@ -137,6 +166,12 @@ void TimelineModel::replaceState(const QList<TrackItem>& tracks, const QList<Mar
     m_tracks = tracks;
     m_markers = markers;
     m_selectedClipId = selectedClipId;
+    m_selectedClipIds.clear();
+    if (!selectedClipId.isEmpty() && findClipConst(selectedClipId)) {
+        m_selectedClipIds.append(selectedClipId);
+    } else if (!selectedClipId.isEmpty()) {
+        m_selectedClipId.clear();
+    }
     emit timelineChanged();
     emit selectionChanged();
 }
@@ -154,6 +189,42 @@ void TimelineModel::pushSnapshotCommand(const QString& label,
     } else {
         replaceState(afterTracks, afterMarkers, afterSel);
     }
+}
+
+QStringList TimelineModel::expandLinkedAndGrouped(const QList<TrackItem>& tracks, const QStringList& seedIds) const {
+    QSet<QString> result;
+    QStringList queue = seedIds;
+    while (!queue.isEmpty()) {
+        const QString cid = queue.takeFirst();
+        if (cid.isEmpty() || result.contains(cid)) continue;
+        result.insert(cid);
+
+        const ClipItem* match = nullptr;
+        for (const auto& t : tracks) {
+            for (const auto& c : t.clips) {
+                if (c.id == cid) {
+                    match = &c;
+                    break;
+                }
+            }
+            if (match) break;
+        }
+        if (!match) continue;
+
+        if (m_linkEnabled && !match->linkedClipId.isEmpty() && !result.contains(match->linkedClipId)) {
+            queue.append(match->linkedClipId);
+        }
+        if (!match->groupId.isEmpty()) {
+            for (const auto& t : tracks) {
+                for (const auto& c : t.clips) {
+                    if (c.groupId == match->groupId && !result.contains(c.id)) {
+                        queue.append(c.id);
+                    }
+                }
+            }
+        }
+    }
+    return result.values();
 }
 
 QVariantList TimelineModel::tracksVariant() const {
@@ -177,6 +248,20 @@ void TimelineModel::setPlayheadTicks(qlonglong ticks) {
     emit playheadChanged();
 }
 
+void TimelineModel::setInPointTicks(qlonglong ticks) {
+    const int64_t next = (ticks < 0) ? -1 : static_cast<int64_t>(ticks);
+    if (m_inPointTicks == next) return;
+    m_inPointTicks = next;
+    emit timelineChanged();
+}
+
+void TimelineModel::setOutPointTicks(qlonglong ticks) {
+    const int64_t next = (ticks < 0) ? -1 : static_cast<int64_t>(ticks);
+    if (m_outPointTicks == next) return;
+    m_outPointTicks = next;
+    emit timelineChanged();
+}
+
 qlonglong TimelineModel::durationTicks() const {
     int64_t maxEnd = RationalTime::fromSeconds(10.0).ticks;
     for (const auto& t : m_tracks) {
@@ -188,13 +273,42 @@ qlonglong TimelineModel::durationTicks() const {
 }
 
 void TimelineModel::setSelectedClipId(const QString& id) {
-    if (m_selectedClipId == id) return;
-    m_selectedClipId = id;
+    selectClip(id, false);
+}
+
+void TimelineModel::selectClip(const QString& clipId, bool additive) {
+    if (clipId.isEmpty()) {
+        if (!additive) clearSelection();
+        return;
+    }
+    if (additive) {
+        if (m_selectedClipIds.contains(clipId)) {
+            m_selectedClipIds.removeAll(clipId);
+            m_selectedClipId = m_selectedClipIds.isEmpty() ? QString() : m_selectedClipIds.last();
+        } else {
+            m_selectedClipIds.append(clipId);
+            m_selectedClipId = clipId;
+        }
+    } else {
+        m_selectedClipIds = {clipId};
+        m_selectedClipId = clipId;
+    }
     const TrackItem* tr = nullptr;
-    if (findClipConst(id, &tr) && tr) {
+    if (findClipConst(m_selectedClipId, &tr) && tr) {
         m_selectedTrackId = tr->id;
     }
     emit selectionChanged();
+}
+
+void TimelineModel::clearSelection() {
+    if (m_selectedClipId.isEmpty() && m_selectedClipIds.isEmpty()) return;
+    m_selectedClipId.clear();
+    m_selectedClipIds.clear();
+    emit selectionChanged();
+}
+
+bool TimelineModel::isClipSelected(const QString& clipId) const {
+    return m_selectedClipIds.contains(clipId) || (!m_selectedClipId.isEmpty() && m_selectedClipId == clipId);
 }
 
 void TimelineModel::setSelectedTrackId(const QString& id) {
@@ -394,6 +508,36 @@ void TimelineModel::toggleTrackSolo(const QString& trackId) {
     }
 }
 
+void TimelineModel::toggleTrackSyncLocked(const QString& trackId) {
+    for (auto& t : m_tracks) {
+        if (t.id == trackId) {
+            t.syncLocked = !t.syncLocked;
+            emit timelineChanged();
+            return;
+        }
+    }
+}
+
+void TimelineModel::setTrackVolume(const QString& trackId, double volume) {
+    for (auto& t : m_tracks) {
+        if (t.id == trackId) {
+            t.volume = std::clamp(volume, 0.0, 4.0);
+            emit timelineChanged();
+            return;
+        }
+    }
+}
+
+void TimelineModel::setTrackPan(const QString& trackId, double pan) {
+    for (auto& t : m_tracks) {
+        if (t.id == trackId) {
+            t.pan = std::clamp(pan, -1.0, 1.0);
+            emit timelineChanged();
+            return;
+        }
+    }
+}
+
 QString TimelineModel::addClip(const QString& trackId, const QVariantMap& clipData) {
     auto afterTracks = m_tracks;
     TrackItem* target = nullptr;
@@ -447,6 +591,8 @@ qlonglong TimelineModel::snapTicks(qlonglong candidateTicks, const QString& igno
 
     trySnap(0);
     trySnap(m_playheadTicks);
+    if (m_inPointTicks >= 0) trySnap(m_inPointTicks);
+    if (m_outPointTicks >= 0) trySnap(m_outPointTicks);
     for (const auto& t : m_tracks) {
         for (const auto& c : t.clips) {
             if (c.id == ignoreClipId) continue;
@@ -462,23 +608,71 @@ qlonglong TimelineModel::snapTicks(qlonglong candidateTicks, const QString& igno
 
 bool TimelineModel::moveClip(const QString& clipId, qlonglong newStartTicks, bool applySnap) {
     auto afterTracks = m_tracks;
-    TrackItem* tr = nullptr;
-    ClipItem* found = nullptr;
-    for (auto& t : afterTracks) {
-        for (auto& c : t.clips) {
-            if (c.id == clipId) {
-                found = &c;
-                tr = &t;
-                break;
+    const TrackItem* tr = nullptr;
+    const ClipItem* orig = findClipConst(clipId, &tr);
+    if (!orig || !tr || tr->locked) return false;
+
+    const int64_t target = applySnap ? static_cast<int64_t>(snapTicks(newStartTicks, clipId))
+                                     : std::max<int64_t>(0, static_cast<int64_t>(newStartTicks));
+    const int64_t delta = target - orig->startTicks;
+    if (delta == 0) return false;
+
+    const QStringList moveIds = expandLinkedAndGrouped(afterTracks, {clipId});
+    const QSet<QString> moveSet(moveIds.begin(), moveIds.end());
+    int64_t clampedDelta = delta;
+    for (const auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (const auto& c : t.clips) {
+            if (moveSet.contains(c.id)) {
+                clampedDelta = std::max(clampedDelta, -c.startTicks);
             }
         }
     }
-    if (!found || !tr || tr->locked) return false;
-    const int64_t target = applySnap ? static_cast<int64_t>(snapTicks(newStartTicks, clipId))
-                                     : std::max<int64_t>(0, static_cast<int64_t>(newStartTicks));
-    if (found->startTicks == target) return false;
-    found->startTicks = target;
-    pushSnapshotCommand(QStringLiteral("Move clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+    if (clampedDelta == 0) return false;
+
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (moveSet.contains(c.id)) {
+                c.startTicks = std::max<int64_t>(0, c.startTicks + clampedDelta);
+            }
+        }
+    }
+    pushSnapshotCommand(moveSet.size() > 1 ? QStringLiteral("Move linked/grouped clips") : QStringLiteral("Move clip"),
+                        m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+    return true;
+}
+
+bool TimelineModel::moveClipToTrack(const QString& clipId, const QString& targetTrackId,
+                                    qlonglong newStartTicks, bool applySnap) {
+    auto afterTracks = m_tracks;
+    int srcTrackIdx = -1, srcClipIdx = -1, dstTrackIdx = -1;
+    for (int ti = 0; ti < afterTracks.size(); ++ti) {
+        if (afterTracks[ti].id == targetTrackId) dstTrackIdx = ti;
+        for (int ci = 0; ci < afterTracks[ti].clips.size(); ++ci) {
+            if (afterTracks[ti].clips[ci].id == clipId) {
+                srcTrackIdx = ti;
+                srcClipIdx = ci;
+            }
+        }
+    }
+    if (srcTrackIdx < 0 || dstTrackIdx < 0) return false;
+    if (afterTracks[srcTrackIdx].locked || afterTracks[dstTrackIdx].locked) return false;
+    if (srcTrackIdx == dstTrackIdx) {
+        return moveClip(clipId, newStartTicks, applySnap);
+    }
+    const ClipItem moving = afterTracks[srcTrackIdx].clips[srcClipIdx];
+    if (!trackAcceptsClipKind(afterTracks[dstTrackIdx].kind, moving.kind)) {
+        return moveClip(clipId, newStartTicks, applySnap);
+    }
+    const int64_t targetStart = applySnap ? static_cast<int64_t>(snapTicks(newStartTicks, clipId))
+                                          : std::max<int64_t>(0, static_cast<int64_t>(newStartTicks));
+    afterTracks[srcTrackIdx].clips.removeAt(srcClipIdx);
+    ClipItem copy = moving;
+    copy.trackId = targetTrackId;
+    copy.startTicks = targetStart;
+    afterTracks[dstTrackIdx].clips.append(copy);
+    pushSnapshotCommand(QStringLiteral("Move clip to track"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
     return true;
 }
 
@@ -522,9 +716,117 @@ bool TimelineModel::trimClipRight(const QString& clipId, qlonglong newDurationTi
     return false;
 }
 
+bool TimelineModel::rollEdit(const QString& leftClipId, const QString& rightClipId, qlonglong newCutTicks) {
+    const int64_t minDur = RationalTime::fromFrames(1, m_fpsNum, m_fpsDen).ticks;
+    auto afterTracks = m_tracks;
+    ClipItem* left = nullptr;
+    ClipItem* right = nullptr;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id == leftClipId) left = &c;
+            if (c.id == rightClipId) right = &c;
+        }
+    }
+    if (!left || !right || left->trackId != right->trackId) return false;
+    const int64_t minCut = left->startTicks + minDur;
+    const int64_t maxCut = right->startTicks + right->durationTicks - minDur;
+    if (minCut >= maxCut) return false;
+    const int64_t cut = std::clamp<int64_t>(static_cast<int64_t>(newCutTicks), minCut, maxCut);
+    const int64_t deltaRight = cut - right->startTicks;
+    if (deltaRight == 0 && (cut - left->startTicks) == left->durationTicks) return false;
+    left->durationTicks = cut - left->startTicks;
+    right->startTicks = cut;
+    right->durationTicks = std::max(minDur, right->durationTicks - deltaRight);
+    right->sourceInTicks = std::max<int64_t>(0, right->sourceInTicks + deltaRight);
+    pushSnapshotCommand(QStringLiteral("Roll edit"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, right->id);
+    return true;
+}
+
+bool TimelineModel::slipClip(const QString& clipId, qlonglong deltaSourceTicks) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id == clipId) {
+                const int64_t next = std::max<int64_t>(0, c.sourceInTicks + static_cast<int64_t>(deltaSourceTicks));
+                if (next == c.sourceInTicks) return false;
+                c.sourceInTicks = next;
+                pushSnapshotCommand(QStringLiteral("Slip clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::slideClip(const QString& clipId, qlonglong newStartTicks) {
+    const int64_t minDur = RationalTime::fromFrames(1, m_fpsNum, m_fpsDen).ticks;
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        std::sort(t.clips.begin(), t.clips.end(), [](const ClipItem& a, const ClipItem& b) {
+            return a.startTicks < b.startTicks;
+        });
+        for (int i = 0; i < t.clips.size(); ++i) {
+            if (t.clips[i].id != clipId) continue;
+            auto& cur = t.clips[i];
+            int64_t minStart = 0;
+            int64_t maxStart = static_cast<int64_t>(newStartTicks);
+            if (i > 0) minStart = t.clips[i - 1].startTicks + minDur;
+            if (i + 1 < t.clips.size()) {
+                maxStart = t.clips[i + 1].startTicks + t.clips[i + 1].durationTicks - minDur - cur.durationTicks;
+            } else {
+                maxStart = std::max<int64_t>(0, newStartTicks);
+            }
+            const int64_t nextStart = std::clamp<int64_t>(newStartTicks, minStart, std::max(minStart, maxStart));
+            const int64_t delta = nextStart - cur.startTicks;
+            if (delta == 0) return false;
+            if (i > 0) {
+                t.clips[i - 1].durationTicks = std::max(minDur, t.clips[i - 1].durationTicks + delta);
+            }
+            if (i + 1 < t.clips.size()) {
+                auto& nxt = t.clips[i + 1];
+                nxt.startTicks = nextStart + cur.durationTicks;
+                nxt.durationTicks = std::max(minDur, nxt.durationTicks - delta);
+                nxt.sourceInTicks = std::max<int64_t>(0, nxt.sourceInTicks + delta);
+            }
+            cur.startTicks = nextStart;
+            pushSnapshotCommand(QStringLiteral("Slide clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::rateStretchClip(const QString& clipId, qlonglong newDurationTicks) {
+    const int64_t minDur = RationalTime::fromFrames(1, m_fpsNum, m_fpsDen).ticks;
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id == clipId) {
+                const int64_t clamped = std::max<int64_t>(minDur, static_cast<int64_t>(newDurationTicks));
+                if (clamped == c.durationTicks) return false;
+                const double sourceSpan = static_cast<double>(c.durationTicks) * c.speed;
+                c.durationTicks = clamped;
+                c.speed = std::clamp(sourceSpan / static_cast<double>(clamped), 0.1, 16.0);
+                pushSnapshotCommand(QStringLiteral("Rate stretch clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool TimelineModel::splitClipAtPlayhead(const QString& clipId) {
+    return splitClipAtTicks(clipId, static_cast<qlonglong>(m_playheadTicks));
+}
+
+bool TimelineModel::splitClipAtTicks(const QString& clipId, qlonglong splitTicks) {
     const QString targetId = clipId.isEmpty() ? m_selectedClipId : clipId;
     const int64_t minDur = RationalTime::fromFrames(1, m_fpsNum, m_fpsDen).ticks;
+    const int64_t cut = static_cast<int64_t>(splitTicks);
     auto afterTracks = m_tracks;
     QString rightId;
 
@@ -533,18 +835,33 @@ bool TimelineModel::splitClipAtPlayhead(const QString& clipId) {
         for (int i = 0; i < t.clips.size(); ++i) {
             auto& c = t.clips[i];
             const bool match = targetId.isEmpty()
-                                   ? (m_playheadTicks > c.startTicks + minDur && m_playheadTicks < c.startTicks + c.durationTicks - minDur)
+                                   ? (cut > c.startTicks + minDur && cut < c.startTicks + c.durationTicks - minDur)
                                    : (c.id == targetId);
             if (!match) continue;
-            if (m_playheadTicks <= c.startTicks + minDur || m_playheadTicks >= c.startTicks + c.durationTicks - minDur) {
+            if (cut <= c.startTicks + minDur || cut >= c.startTicks + c.durationTicks - minDur) {
                 return false;
             }
-            const int64_t leftDur = m_playheadTicks - c.startTicks;
+            const int64_t leftDur = cut - c.startTicks;
             ClipItem right = c;
             right.id = newId("clp");
-            right.startTicks = m_playheadTicks;
+            right.startTicks = cut;
             right.durationTicks = c.durationTicks - leftDur;
-            right.sourceInTicks = c.sourceInTicks + leftDur;
+            right.sourceInTicks = c.sourceInTicks + static_cast<int64_t>(std::llround(leftDur * c.speed));
+            right.linkedClipId.clear();
+            // Partition keyframes across split boundary
+            QList<KeyframeItem> leftKfs, rightKfs;
+            for (const auto& kf : c.keyframes) {
+                if (kf.timeTicks < leftDur) {
+                    leftKfs.append(kf);
+                } else {
+                    KeyframeItem rkf = kf;
+                    rkf.id = newId("kf");
+                    rkf.timeTicks -= leftDur;
+                    rightKfs.append(rkf);
+                }
+            }
+            c.keyframes = leftKfs;
+            right.keyframes = rightKfs;
             c.durationTicks = leftDur;
             rightId = right.id;
             t.clips.insert(i + 1, right);
@@ -556,33 +873,70 @@ bool TimelineModel::splitClipAtPlayhead(const QString& clipId) {
 }
 
 bool TimelineModel::deleteSelectedClip(bool ripple) {
-    if (m_selectedClipId.isEmpty()) return false;
+    QStringList seeds = m_selectedClipIds;
+    if (seeds.isEmpty() && !m_selectedClipId.isEmpty()) seeds.append(m_selectedClipId);
+    if (seeds.isEmpty()) return false;
+
     auto afterTracks = m_tracks;
+    const QStringList delIds = expandLinkedAndGrouped(afterTracks, seeds);
+    const QSet<QString> delSet(delIds.begin(), delIds.end());
     bool removed = false;
+    int64_t earliestStart = INT64_MAX;
+    int64_t rippleSpan = 0;
+
     for (auto& t : afterTracks) {
         if (t.locked) continue;
-        for (int i = 0; i < t.clips.size(); ++i) {
-            if (t.clips[i].id == m_selectedClipId) {
+        for (int i = t.clips.size() - 1; i >= 0; --i) {
+            if (delSet.contains(t.clips[i].id)) {
                 const int64_t delStart = t.clips[i].startTicks;
                 const int64_t delDur = t.clips[i].durationTicks;
+                earliestStart = std::min(earliestStart, delStart);
+                rippleSpan = std::max(rippleSpan, delDur);
                 t.clips.removeAt(i);
-                if (ripple || m_rippleEnabled) {
-                    for (auto& c : t.clips) {
-                        if (c.startTicks > delStart) {
-                            c.startTicks = std::max<int64_t>(0, c.startTicks - delDur);
-                        }
-                    }
-                }
                 removed = true;
-                break;
             }
         }
-        if (removed) break;
     }
     if (!removed) return false;
-    pushSnapshotCommand(ripple ? QStringLiteral("Ripple delete clip") : QStringLiteral("Delete clip"),
+    if ((ripple || m_rippleEnabled) && earliestStart < INT64_MAX && rippleSpan > 0) {
+        for (auto& t : afterTracks) {
+            if (t.locked || !t.syncLocked) continue;
+            for (auto& c : t.clips) {
+                if (c.startTicks > earliestStart) {
+                    c.startTicks = std::max<int64_t>(earliestStart, c.startTicks - rippleSpan);
+                }
+            }
+        }
+    }
+    pushSnapshotCommand(ripple ? QStringLiteral("Ripple delete") : QStringLiteral("Delete clip"),
                         m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, QString());
     return true;
+}
+
+QStringList TimelineModel::duplicateSelectedClips() {
+    QStringList seeds = m_selectedClipIds;
+    if (seeds.isEmpty() && !m_selectedClipId.isEmpty()) seeds.append(m_selectedClipId);
+    if (seeds.isEmpty()) return {};
+    auto afterTracks = m_tracks;
+    QStringList created;
+    const QSet<QString> seedSet(seeds.begin(), seeds.end());
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        const int origSize = t.clips.size();
+        for (int i = 0; i < origSize; ++i) {
+            if (!seedSet.contains(t.clips[i].id)) continue;
+            ClipItem dup = t.clips[i];
+            dup.id = newId("clp");
+            dup.startTicks = t.clips[i].startTicks + t.clips[i].durationTicks;
+            dup.linkedClipId.clear();
+            for (auto& kf : dup.keyframes) kf.id = newId("kf");
+            created.append(dup.id);
+            t.clips.append(dup);
+        }
+    }
+    if (created.isEmpty()) return {};
+    pushSnapshotCommand(QStringLiteral("Duplicate clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, created.last());
+    return created;
 }
 
 bool TimelineModel::updateClipProperty(const QString& clipId, const QString& key, const QVariant& value) {
@@ -627,6 +981,169 @@ bool TimelineModel::updateClipProperty(const QString& clipId, const QString& key
     return true;
 }
 
+QString TimelineModel::groupSelectedClips() {
+    if (m_selectedClipIds.size() < 2) return {};
+    const QString gid = newId("grp");
+    auto afterTracks = m_tracks;
+    const QSet<QString> sel(m_selectedClipIds.begin(), m_selectedClipIds.end());
+    int count = 0;
+    for (auto& t : afterTracks) {
+        for (auto& c : t.clips) {
+            if (sel.contains(c.id)) {
+                c.groupId = gid;
+                ++count;
+            }
+        }
+    }
+    if (count < 2) return {};
+    pushSnapshotCommand(QStringLiteral("Group clips"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+    return gid;
+}
+
+void TimelineModel::ungroupSelectedClips() {
+    if (m_selectedClipIds.isEmpty()) return;
+    auto afterTracks = m_tracks;
+    QSet<QString> gids;
+    const QSet<QString> sel(m_selectedClipIds.begin(), m_selectedClipIds.end());
+    for (const auto& t : afterTracks) {
+        for (const auto& c : t.clips) {
+            if (sel.contains(c.id) && !c.groupId.isEmpty()) gids.insert(c.groupId);
+        }
+    }
+    if (gids.isEmpty()) return;
+    for (auto& t : afterTracks) {
+        for (auto& c : t.clips) {
+            if (gids.contains(c.groupId)) c.groupId.clear();
+        }
+    }
+    pushSnapshotCommand(QStringLiteral("Ungroup clips"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+}
+
+bool TimelineModel::linkClips(const QString& clipIdA, const QString& clipIdB) {
+    if (clipIdA.isEmpty() || clipIdB.isEmpty() || clipIdA == clipIdB) return false;
+    auto afterTracks = m_tracks;
+    ClipItem* a = nullptr;
+    ClipItem* b = nullptr;
+    for (auto& t : afterTracks) {
+        for (auto& c : t.clips) {
+            if (c.id == clipIdA) a = &c;
+            if (c.id == clipIdB) b = &c;
+        }
+    }
+    if (!a || !b) return false;
+    a->linkedClipId = b->id;
+    b->linkedClipId = a->id;
+    pushSnapshotCommand(QStringLiteral("Link clips"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+    return true;
+}
+
+void TimelineModel::unlinkClip(const QString& clipId) {
+    auto afterTracks = m_tracks;
+    QString peer;
+    for (auto& t : afterTracks) {
+        for (auto& c : t.clips) {
+            if (c.id == clipId && !c.linkedClipId.isEmpty()) {
+                peer = c.linkedClipId;
+                c.linkedClipId.clear();
+            }
+        }
+    }
+    if (peer.isEmpty()) return;
+    for (auto& t : afterTracks) {
+        for (auto& c : t.clips) {
+            if (c.id == peer || c.linkedClipId == clipId) c.linkedClipId.clear();
+        }
+    }
+    pushSnapshotCommand(QStringLiteral("Unlink clips"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+}
+
+QString TimelineModel::createCompoundClipFromSelection(const QString& name) {
+    QStringList seeds = m_selectedClipIds;
+    if (seeds.isEmpty() && !m_selectedClipId.isEmpty()) seeds.append(m_selectedClipId);
+    if (seeds.isEmpty()) return {};
+    auto afterTracks = m_tracks;
+    const QSet<QString> sel(seeds.begin(), seeds.end());
+
+    QJsonArray nested;
+    int64_t minStart = INT64_MAX;
+    int64_t maxEnd = 0;
+    QString targetTrackId;
+    QString thumb;
+
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (int i = t.clips.size() - 1; i >= 0; --i) {
+            if (sel.contains(t.clips[i].id)) {
+                const ClipItem& c = t.clips[i];
+                nested.append(c.toJson());
+                minStart = std::min(minStart, c.startTicks);
+                maxEnd = std::max(maxEnd, c.startTicks + c.durationTicks);
+                if (targetTrackId.isEmpty()) targetTrackId = t.id;
+                if (thumb.isEmpty()) thumb = c.thumbnailPath;
+                t.clips.removeAt(i);
+            }
+        }
+    }
+    if (nested.isEmpty() || targetTrackId.isEmpty()) return {};
+
+    ClipItem comp;
+    comp.id = newId("cmp");
+    comp.trackId = targetTrackId;
+    comp.name = name.isEmpty() ? QStringLiteral("Compound Clip") : name;
+    comp.kind = QStringLiteral("video");
+    comp.thumbnailPath = thumb;
+    comp.startTicks = minStart;
+    comp.durationTicks = std::max<int64_t>(RationalTime::fromFrames(1, m_fpsNum, m_fpsDen).ticks, maxEnd - minStart);
+    comp.isCompound = true;
+    comp.nestedClips = nested;
+
+    for (auto& t : afterTracks) {
+        if (t.id == targetTrackId) {
+            t.clips.append(comp);
+            break;
+        }
+    }
+    pushSnapshotCommand(QStringLiteral("Create compound clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, comp.id);
+    return comp.id;
+}
+
+bool TimelineModel::expandCompoundClip(const QString& clipId) {
+    auto afterTracks = m_tracks;
+    QJsonArray nested;
+    bool found = false;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (int i = 0; i < t.clips.size(); ++i) {
+            if (t.clips[i].id == clipId && t.clips[i].isCompound) {
+                nested = t.clips[i].nestedClips;
+                t.clips.removeAt(i);
+                found = true;
+                break;
+            }
+        }
+        if (found) break;
+    }
+    if (!found || nested.isEmpty()) return false;
+    QString lastRestored;
+    for (const auto& v : nested) {
+        ClipItem c = ClipItem::fromJson(v.toObject());
+        lastRestored = c.id;
+        bool placed = false;
+        for (auto& t : afterTracks) {
+            if (t.id == c.trackId && !t.locked) {
+                t.clips.append(c);
+                placed = true;
+                break;
+            }
+        }
+        if (!placed && !afterTracks.isEmpty()) {
+            afterTracks.first().clips.append(c);
+        }
+    }
+    pushSnapshotCommand(QStringLiteral("Expand compound clip"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, lastRestored);
+    return true;
+}
+
 QString TimelineModel::addMarkerAtPlayhead(const QString& label) {
     auto afterMarkers = m_markers;
     MarkerItem mk;
@@ -639,28 +1156,221 @@ QString TimelineModel::addMarkerAtPlayhead(const QString& label) {
     return mk.id;
 }
 
-QString TimelineModel::addDissolveAtSelectedCut() {
+bool TimelineModel::removeMarker(const QString& markerId) {
+    auto afterMarkers = m_markers;
+    for (int i = 0; i < afterMarkers.size(); ++i) {
+        if (afterMarkers[i].id == markerId) {
+            afterMarkers.removeAt(i);
+            pushSnapshotCommand(QStringLiteral("Remove marker"), m_tracks, m_markers, m_selectedClipId, m_tracks, afterMarkers, m_selectedClipId);
+            return true;
+        }
+    }
+    return false;
+}
+
+void TimelineModel::setInPointAtPlayhead() {
+    m_inPointTicks = m_playheadTicks;
+    if (m_outPointTicks >= 0 && m_outPointTicks <= m_inPointTicks) m_outPointTicks = -1;
+    emit timelineChanged();
+}
+
+void TimelineModel::setOutPointAtPlayhead() {
+    m_outPointTicks = m_playheadTicks;
+    if (m_inPointTicks >= 0 && m_outPointTicks <= m_inPointTicks) m_inPointTicks = -1;
+    emit timelineChanged();
+}
+
+void TimelineModel::clearInOutRange() {
+    m_inPointTicks = -1;
+    m_outPointTicks = -1;
+    emit timelineChanged();
+}
+
+QString TimelineModel::addTransitionAtSelectedCut(const QString& type, const QString& label, double durationSec) {
     if (m_selectedClipId.isEmpty()) return {};
     auto afterTracks = m_tracks;
     for (auto& t : afterTracks) {
-        if (t.locked || t.kind != TrackKind::Video) continue;
+        if (t.locked || (t.kind != TrackKind::Video && t.kind != TrackKind::Image)) continue;
         for (const auto& c : t.clips) {
             if (c.id == m_selectedClipId) {
-                const int64_t dur = RationalTime::fromSeconds(1.0).ticks;
+                const int64_t dur = RationalTime::fromSeconds(std::clamp(durationSec, 0.2, 5.0)).ticks;
                 TransitionItem tr;
                 tr.id = newId("trs");
                 tr.trackId = t.id;
-                tr.type = QStringLiteral("dissolve");
-                tr.label = QStringLiteral("Cross Dissolve");
+                tr.type = type;
+                tr.label = label;
                 tr.startTicks = std::max<int64_t>(0, c.startTicks + c.durationTicks - dur / 2);
                 tr.durationTicks = dur;
                 t.transitions.append(tr);
-                pushSnapshotCommand(QStringLiteral("Add dissolve"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+                pushSnapshotCommand(QStringLiteral("Add %1").arg(label), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
                 return tr.id;
             }
         }
     }
     return {};
+}
+
+QString TimelineModel::addDissolveAtSelectedCut() {
+    return addTransitionAtSelectedCut(QStringLiteral("dissolve"), QStringLiteral("Cross Dissolve"), 1.0);
+}
+
+QString TimelineModel::addOrUpdateKeyframe(const QString& clipId, const QString& property,
+                                           qlonglong relTimeTicks, double value,
+                                           const QString& easing) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            const int64_t clampedTime = std::clamp<int64_t>(relTimeTicks, 0, c.durationTicks);
+            QString kfId;
+            for (auto& kf : c.keyframes) {
+                if (kf.property == property && std::abs(kf.timeTicks - clampedTime) <= 500) {
+                    kf.value = value;
+                    kf.easing = easing;
+                    kfId = kf.id;
+                    break;
+                }
+            }
+            if (kfId.isEmpty()) {
+                KeyframeItem kf;
+                kf.id = newId("kf");
+                kf.property = property;
+                kf.timeTicks = clampedTime;
+                kf.value = value;
+                kf.easing = easing;
+                c.keyframes.append(kf);
+                kfId = kf.id;
+            }
+            std::sort(c.keyframes.begin(), c.keyframes.end(), [](const KeyframeItem& a, const KeyframeItem& b) {
+                return a.timeTicks < b.timeTicks;
+            });
+            pushSnapshotCommand(QStringLiteral("Set keyframe (%1)").arg(property), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+            return kfId;
+        }
+    }
+    return {};
+}
+
+bool TimelineModel::removeKeyframe(const QString& clipId, const QString& keyframeId) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (int i = 0; i < c.keyframes.size(); ++i) {
+                if (c.keyframes[i].id == keyframeId) {
+                    c.keyframes.removeAt(i);
+                    pushSnapshotCommand(QStringLiteral("Remove keyframe"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool TimelineModel::setKeyframeEasing(const QString& clipId, const QString& keyframeId, const QString& easing) {
+    auto afterTracks = m_tracks;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != clipId) continue;
+            for (auto& kf : c.keyframes) {
+                if (kf.id == keyframeId) {
+                    kf.easing = easing;
+                    pushSnapshotCommand(QStringLiteral("Change keyframe easing"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, clipId);
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+int TimelineModel::copySelectedClipKeyframes(const QString& property) {
+    const ClipItem* c = findClipConst(m_selectedClipId);
+    if (!c) return 0;
+    m_copiedKeyframes.clear();
+    for (const auto& kf : c->keyframes) {
+        if (property.isEmpty() || property == QStringLiteral("All") || kf.property == property) {
+            m_copiedKeyframes.append(kf);
+        }
+    }
+    emit selectionChanged();
+    return m_copiedKeyframes.size();
+}
+
+int TimelineModel::pasteKeyframesToSelectedClip(const QString& propertyOverride) {
+    if (m_copiedKeyframes.isEmpty() || m_selectedClipId.isEmpty()) return 0;
+    auto afterTracks = m_tracks;
+    int pasted = 0;
+    for (auto& t : afterTracks) {
+        if (t.locked) continue;
+        for (auto& c : t.clips) {
+            if (c.id != m_selectedClipId) continue;
+            for (const auto& src : m_copiedKeyframes) {
+                KeyframeItem copy = src;
+                copy.id = newId("kf");
+                if (!propertyOverride.isEmpty() && propertyOverride != QStringLiteral("All")) {
+                    copy.property = propertyOverride;
+                }
+                copy.timeTicks = std::clamp<int64_t>(copy.timeTicks, 0, c.durationTicks);
+                c.keyframes.append(copy);
+                ++pasted;
+            }
+            std::sort(c.keyframes.begin(), c.keyframes.end(), [](const KeyframeItem& a, const KeyframeItem& b) {
+                return a.timeTicks < b.timeTicks;
+            });
+        }
+    }
+    if (pasted > 0) {
+        pushSnapshotCommand(QStringLiteral("Paste keyframes"), m_tracks, m_markers, m_selectedClipId, afterTracks, m_markers, m_selectedClipId);
+    }
+    return pasted;
+}
+
+double TimelineModel::applyEasing(const QString& easing, double t, double x1, double y1, double x2, double y2) {
+    const double u = std::clamp(t, 0.0, 1.0);
+    if (easing == QStringLiteral("hold")) return (u >= 1.0) ? 1.0 : 0.0;
+    if (easing == QStringLiteral("ease_in")) return u * u;
+    if (easing == QStringLiteral("ease_out")) return 1.0 - (1.0 - u) * (1.0 - u);
+    if (easing == QStringLiteral("ease_in_out")) {
+        return (u < 0.5) ? (2.0 * u * u) : (1.0 - std::pow(-2.0 * u + 2.0, 2.0) / 2.0);
+    }
+    if (easing == QStringLiteral("bezier")) return solveCubicBezier(u, x1, y1, x2, y2);
+    return u;
+}
+
+double TimelineModel::evaluatePropertyAt(const QString& clipId, const QString& property, qlonglong timelineTicks) const {
+    const ClipItem* c = findClipConst(clipId);
+    if (!c) return 0.0;
+
+    QList<KeyframeItem> kfs;
+    for (const auto& kf : c->keyframes) {
+        if (kf.property == property) kfs.append(kf);
+    }
+    if (kfs.isEmpty()) {
+        return c->basePropertyValue(property);
+    }
+    std::sort(kfs.begin(), kfs.end(), [](const KeyframeItem& a, const KeyframeItem& b) {
+        return a.timeTicks < b.timeTicks;
+    });
+    const int64_t rel = static_cast<int64_t>(timelineTicks) - c->startTicks;
+    if (rel <= kfs.first().timeTicks) return kfs.first().value;
+    if (rel >= kfs.last().timeTicks) return kfs.last().value;
+
+    for (int i = 0; i + 1 < kfs.size(); ++i) {
+        const auto& a = kfs[i];
+        const auto& b = kfs[i + 1];
+        if (rel >= a.timeTicks && rel <= b.timeTicks) {
+            const double span = std::max(1.0, static_cast<double>(b.timeTicks - a.timeTicks));
+            const double t = static_cast<double>(rel - a.timeTicks) / span;
+            const double e = applyEasing(a.easing, t, a.bezierX1, a.bezierY1, a.bezierX2, a.bezierY2);
+            return a.value + (b.value - a.value) * e;
+        }
+    }
+    return kfs.last().value;
 }
 
 void TimelineModel::stepFrames(int deltaFrames) {

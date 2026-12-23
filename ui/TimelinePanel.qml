@@ -64,16 +64,29 @@ Rectangle {
                 }
             }
 
-            // Select tool button
+            // Tool selector dropdown (Select / Razor / Slip / Rate Stretch / Hand)
             ToolButton {
-                implicitWidth: 34; implicitHeight: 26
-                onClicked: timelineModel.activeTool = "select"
-                ToolTip.visible: hovered; ToolTip.text: "Selection Tool (V)"
-                background: Rectangle { radius: 4; color: timelineModel.activeTool === "select" ? Theme.accentSubtle : (parent.hovered ? Theme.bgHover : "transparent") }
+                implicitWidth: 38; implicitHeight: 26
+                onClicked: toolMenu.open()
+                ToolTip.visible: hovered; ToolTip.text: "Active Tool: " + timelineModel.activeTool.toUpperCase() + " (V/C/H)"
+                background: Rectangle { radius: 4; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
                 contentItem: Row {
                     anchors.centerIn: parent; spacing: 2
-                    OrIcon { name: "cursor"; color: timelineModel.activeTool === "select" ? Theme.accentHover : Theme.textSecondary; width: 13; height: 13 }
+                    OrIcon {
+                        name: timelineModel.activeTool === "razor" ? "split"
+                              : (timelineModel.activeTool === "hand" ? "panelLeft"
+                              : (timelineModel.activeTool === "rate" ? "trimRight" : "cursor"))
+                        color: Theme.accentHover; width: 13; height: 13
+                    }
                     OrIcon { name: "chevronDown"; color: Theme.textMuted; width: 9; height: 9; anchors.verticalCenter: parent.verticalCenter }
+                }
+                Menu {
+                    id: toolMenu
+                    MenuItem { text: "Selection Tool (V)"; onTriggered: timelineModel.activeTool = "select" }
+                    MenuItem { text: "Razor Split Tool (C)"; onTriggered: timelineModel.activeTool = "razor" }
+                    MenuItem { text: "Slip Tool"; onTriggered: timelineModel.activeTool = "slip" }
+                    MenuItem { text: "Rate Stretch Tool"; onTriggered: timelineModel.activeTool = "rate" }
+                    MenuItem { text: "Hand Pan Tool (H)"; onTriggered: timelineModel.activeTool = "hand" }
                 }
             }
 
@@ -296,6 +309,18 @@ Rectangle {
                 }
             }
 
+            // In/Out range bar highlight drawn on ruler
+            Rectangle {
+                readonly property bool hasIn: timelineModel.inPointTicks >= 0
+                readonly property bool hasOut: timelineModel.outPointTicks >= 0
+                visible: hasIn && hasOut && timelineModel.outPointTicks > timelineModel.inPointTicks
+                x: tl.ticksToX(timelineModel.inPointTicks) - lanesFlick.contentX
+                y: 0
+                height: 4
+                width: Math.max(4, tl.ticksToX(timelineModel.outPointTicks - timelineModel.inPointTicks))
+                color: Theme.accentHover
+            }
+
             // Markers drawn on ruler
             Repeater {
                 model: timelineModel.markers
@@ -397,6 +422,7 @@ Rectangle {
                                 Menu {
                                     id: trkMenu
                                     MenuItem { text: modelData.solo ? "Disable Solo" : "Solo Track"; onTriggered: timelineModel.toggleTrackSolo(modelData.id) }
+                                    MenuItem { text: modelData.syncLocked ? "Disable Sync Lock" : "Enable Sync Lock"; onTriggered: timelineModel.toggleTrackSyncLocked(modelData.id) }
                                     MenuItem { text: "Remove Track"; onTriggered: timelineModel.removeTrack(modelData.id) }
                                 }
                             }
@@ -495,7 +521,7 @@ Rectangle {
                             Item {
                                 id: clipItem
                                 required property var modelData
-                                readonly property bool isSelected: timelineModel.selectedClipId === modelData.id
+                                readonly property bool isSelected: timelineModel.selectedClipIds.indexOf(modelData.id) >= 0 || timelineModel.selectedClipId === modelData.id
                                 readonly property bool isText: modelData.kind === "text" || modelData.kind === "subtitle"
                                 readonly property bool isAudio: modelData.kind === "audio"
                                 readonly property string clipThumbPath: modelData.thumbnailPath || ""
@@ -657,34 +683,74 @@ Rectangle {
                                                 }
                                             }
                                         }
+                                        // Keyframe diamond markers along bottom edge of clip
+                                        Repeater {
+                                            model: modelData.keyframes || []
+                                            Rectangle {
+                                                required property var modelData
+                                                width: 6; height: 6; rotation: 45
+                                                x: Math.max(2, Math.min(clipItem.width - 8, tl.ticksToX(modelData.timeTicks) - 3))
+                                                y: clipItem.height - 9
+                                                color: "#FBBF24"; border.color: "#0B0E14"; border.width: 1
+                                                z: 8
+                                            }
+                                        }
                                     }
                                 }
 
-                                // Drag clip body to move horizontally + right-click context menu
+                                // Drag clip body to move / slip / razor-split / multi-select + right-click context menu
                                 MouseArea {
                                     anchors.fill: parent
                                     anchors.leftMargin: 6; anchors.rightMargin: 6
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    cursorShape: Qt.OpenHandCursor
+                                    cursorShape: timelineModel.activeTool === "razor" ? Qt.SplitHCursor
+                                                 : (timelineModel.activeTool === "hand" ? Qt.OpenHandCursor
+                                                 : (timelineModel.activeTool === "slip" ? Qt.SizeHorCursor : Qt.OpenHandCursor))
                                     property real pressX: 0
                                     property real origStart: 0
+                                    property real origContentX: 0
                                     onPressed: function(mouse) {
-                                        timelineModel.selectedClipId = modelData.id;
                                         if (mouse.button === Qt.RightButton) {
+                                            if (!timelineModel.isClipSelected(modelData.id)) {
+                                                timelineModel.selectClip(modelData.id, false);
+                                            }
                                             clipCtxMenu.open();
                                             return;
                                         }
+                                        if (timelineModel.activeTool === "razor") {
+                                            var splitTicks = tl.xToTicks(mapToItem(tracksCol, mouse.x, 0).x);
+                                            timelineModel.splitClipAtTicks(modelData.id, splitTicks);
+                                            return;
+                                        }
+                                        if (timelineModel.activeTool === "hand") {
+                                            pressX = mouse.x;
+                                            origContentX = lanesFlick.contentX;
+                                            cursorShape = Qt.ClosedHandCursor;
+                                            return;
+                                        }
+                                        var additive = (mouse.modifiers & Qt.ShiftModifier) || (mouse.modifiers & Qt.ControlModifier);
+                                        timelineModel.selectClip(modelData.id, additive);
                                         pressX = mapToItem(tracksCol, mouse.x, 0).x;
                                         origStart = modelData.startTicks;
                                         cursorShape = Qt.ClosedHandCursor;
                                     }
+                                    onPositionChanged: function(mouse) {
+                                        if (pressed && timelineModel.activeTool === "hand") {
+                                            lanesFlick.contentX = Math.max(0, Math.min(lanesFlick.contentWidth - lanesFlick.width, origContentX - (mouse.x - pressX)));
+                                        }
+                                    }
                                     onReleased: function(mouse) {
-                                        if (mouse.button === Qt.RightButton) return;
+                                        if (mouse.button === Qt.RightButton || timelineModel.activeTool === "razor") return;
                                         cursorShape = Qt.OpenHandCursor;
-                                        if (trackLane.modelData.locked) return;
+                                        if (timelineModel.activeTool === "hand" || trackLane.modelData.locked) return;
                                         var dx = mapToItem(tracksCol, mouse.x, 0).x - pressX;
                                         if (Math.abs(dx) > 3) {
-                                            timelineModel.moveClip(modelData.id, origStart + Math.round((dx / tl.pps) * tl.ticksPerSec), true);
+                                            var dt = Math.round((dx / tl.pps) * tl.ticksPerSec);
+                                            if (timelineModel.activeTool === "slip") {
+                                                timelineModel.slipClip(modelData.id, -dt);
+                                            } else {
+                                                timelineModel.moveClip(modelData.id, origStart + dt, true);
+                                            }
                                         }
                                     }
                                 }
@@ -692,6 +758,7 @@ Rectangle {
                                 Menu {
                                     id: clipCtxMenu
                                     MenuItem { text: "Split at Playhead (Ctrl+B)"; onTriggered: timelineModel.splitClipAtPlayhead(modelData.id) }
+                                    MenuItem { text: "Duplicate Clip (Ctrl+D)"; onTriggered: timelineModel.duplicateSelectedClips() }
                                     MenuItem {
                                         visible: modelData.kind === "video"
                                         height: visible ? implicitHeight : 0
@@ -703,8 +770,39 @@ Rectangle {
                                     }
                                     MenuItem { text: "Add Cross Dissolve"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.addDissolveAtSelectedCut(); } }
                                     MenuSeparator {}
-                                    MenuItem { text: "Delete Clip (Del)"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.deleteSelectedClip(false); } }
-                                    MenuItem { text: "Ripple Delete"; onTriggered: { timelineModel.selectedClipId = modelData.id; timelineModel.deleteSelectedClip(true); } }
+                                    MenuItem {
+                                        visible: timelineModel.selectedClipIds.length >= 2
+                                        height: visible ? implicitHeight : 0
+                                        text: "Group Selected (Ctrl+G)"
+                                        onTriggered: timelineModel.groupSelectedClips()
+                                    }
+                                    MenuItem {
+                                        visible: (modelData.groupId || "") !== ""
+                                        height: visible ? implicitHeight : 0
+                                        text: "Ungroup (Ctrl+Shift+G)"
+                                        onTriggered: timelineModel.ungroupSelectedClips()
+                                    }
+                                    MenuItem {
+                                        visible: (modelData.linkedClipId || "") !== ""
+                                        height: visible ? implicitHeight : 0
+                                        text: "Unlink Audio/Video"
+                                        onTriggered: timelineModel.unlinkClip(modelData.id)
+                                    }
+                                    MenuItem {
+                                        visible: modelData.isCompound !== true
+                                        height: visible ? implicitHeight : 0
+                                        text: "Create Compound Clip"
+                                        onTriggered: timelineModel.createCompoundClipFromSelection("Compound Clip")
+                                    }
+                                    MenuItem {
+                                        visible: modelData.isCompound === true
+                                        height: visible ? implicitHeight : 0
+                                        text: "Expand Compound Clip"
+                                        onTriggered: timelineModel.expandCompoundClip(modelData.id)
+                                    }
+                                    MenuSeparator {}
+                                    MenuItem { text: "Delete Clip (Del)"; onTriggered: timelineModel.deleteSelectedClip(false) }
+                                    MenuItem { text: "Ripple Delete"; onTriggered: timelineModel.deleteSelectedClip(true) }
                                 }
 
                                 // Left trim edge handle
@@ -738,7 +836,14 @@ Rectangle {
                                     onReleased: function(mouse) {
                                         if (trackLane.modelData.locked) return;
                                         var dx = mapToItem(tracksCol, mouse.x, 0).x - pressX;
-                                        if (Math.abs(dx) > 2) timelineModel.trimClipRight(modelData.id, origDur + Math.round((dx / tl.pps) * tl.ticksPerSec));
+                                        if (Math.abs(dx) > 2) {
+                                            var nextDur = origDur + Math.round((dx / tl.pps) * tl.ticksPerSec);
+                                            if (timelineModel.activeTool === "rate") {
+                                                timelineModel.rateStretchClip(modelData.id, nextDur);
+                                            } else {
+                                                timelineModel.trimClipRight(modelData.id, nextDur);
+                                            }
+                                        }
                                     }
                                 }
                             }

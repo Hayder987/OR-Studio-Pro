@@ -29,6 +29,14 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+B"; onActivated: if (projectModel.hasProject) timelineModel.splitClipAtPlayhead("") }
     Shortcut { sequence: "Delete"; onActivated: if (projectModel.hasProject) timelineModel.deleteSelectedClip(timelineModel.rippleEnabled) }
     Shortcut { sequence: "M"; onActivated: if (projectModel.hasProject) timelineModel.addMarkerAtPlayhead("") }
+    Shortcut { sequence: "V"; onActivated: if (projectModel.hasProject) timelineModel.activeTool = "select" }
+    Shortcut { sequence: "C"; onActivated: if (projectModel.hasProject) timelineModel.activeTool = "razor" }
+    Shortcut { sequence: "H"; onActivated: if (projectModel.hasProject) timelineModel.activeTool = "hand" }
+    Shortcut { sequence: "I"; onActivated: if (projectModel.hasProject) timelineModel.setInPointAtPlayhead() }
+    Shortcut { sequence: "O"; onActivated: if (projectModel.hasProject) timelineModel.setOutPointAtPlayhead() }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (projectModel.hasProject) timelineModel.duplicateSelectedClips() }
+    Shortcut { sequence: "Ctrl+G"; onActivated: if (projectModel.hasProject) timelineModel.groupSelectedClips() }
+    Shortcut { sequence: "Ctrl+Shift+G"; onActivated: if (projectModel.hasProject) timelineModel.ungroupSelectedClips() }
     Shortcut { sequence: "Space"; onActivated: if (projectModel.hasProject) progMon.isPlaying = !progMon.isPlaying }
     Shortcut { sequence: "Left"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(-1) }
     Shortcut { sequence: "Right"; onActivated: if (projectModel.hasProject) timelineModel.stepFrames(1) }

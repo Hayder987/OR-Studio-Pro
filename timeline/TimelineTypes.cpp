@@ -2,6 +2,64 @@
 
 namespace orstudio {
 
+QJsonObject KeyframeItem::toJson() const {
+    QJsonObject o;
+    o.insert(QStringLiteral("id"), id);
+    o.insert(QStringLiteral("property"), property);
+    o.insert(QStringLiteral("timeTicks"), static_cast<double>(timeTicks));
+    o.insert(QStringLiteral("value"), value);
+    o.insert(QStringLiteral("easing"), easing);
+    o.insert(QStringLiteral("bezierX1"), bezierX1);
+    o.insert(QStringLiteral("bezierY1"), bezierY1);
+    o.insert(QStringLiteral("bezierX2"), bezierX2);
+    o.insert(QStringLiteral("bezierY2"), bezierY2);
+    return o;
+}
+
+KeyframeItem KeyframeItem::fromJson(const QJsonObject& obj) {
+    KeyframeItem k;
+    k.id = obj.value(QStringLiteral("id")).toString();
+    k.property = obj.value(QStringLiteral("property")).toString();
+    k.timeTicks = static_cast<int64_t>(obj.value(QStringLiteral("timeTicks")).toDouble());
+    k.value = obj.value(QStringLiteral("value")).toDouble();
+    k.easing = obj.value(QStringLiteral("easing")).toString(QStringLiteral("linear"));
+    k.bezierX1 = obj.value(QStringLiteral("bezierX1")).toDouble(0.42);
+    k.bezierY1 = obj.value(QStringLiteral("bezierY1")).toDouble(0.0);
+    k.bezierX2 = obj.value(QStringLiteral("bezierX2")).toDouble(0.58);
+    k.bezierY2 = obj.value(QStringLiteral("bezierY2")).toDouble(1.0);
+    return k;
+}
+
+QVariantMap KeyframeItem::toVariantMap() const {
+    QVariantMap m;
+    m.insert(QStringLiteral("id"), id);
+    m.insert(QStringLiteral("property"), property);
+    m.insert(QStringLiteral("timeTicks"), static_cast<qlonglong>(timeTicks));
+    m.insert(QStringLiteral("value"), value);
+    m.insert(QStringLiteral("easing"), easing);
+    m.insert(QStringLiteral("bezierX1"), bezierX1);
+    m.insert(QStringLiteral("bezierY1"), bezierY1);
+    m.insert(QStringLiteral("bezierX2"), bezierX2);
+    m.insert(QStringLiteral("bezierY2"), bezierY2);
+    return m;
+}
+
+double ClipItem::basePropertyValue(const QString& key) const {
+    if (key == QStringLiteral("opacity")) return opacity;
+    if (key == QStringLiteral("scale")) return scale;
+    if (key == QStringLiteral("rotation")) return rotation;
+    if (key == QStringLiteral("posX")) return posX;
+    if (key == QStringLiteral("posY")) return posY;
+    if (key == QStringLiteral("volume")) return volume;
+    if (key == QStringLiteral("exposure")) return exposure;
+    if (key == QStringLiteral("contrast")) return contrast;
+    if (key == QStringLiteral("highlights")) return highlights;
+    if (key == QStringLiteral("shadows")) return shadows;
+    if (key == QStringLiteral("saturation")) return saturation;
+    if (key == QStringLiteral("temperature")) return temperature;
+    return 0.0;
+}
+
 QJsonObject ClipItem::toJson() const {
     QJsonObject o;
     o.insert(QStringLiteral("id"), id);
@@ -32,12 +90,21 @@ QJsonObject ClipItem::toJson() const {
     o.insert(QStringLiteral("linkedClipId"), linkedClipId);
     o.insert(QStringLiteral("groupId"), groupId);
     o.insert(QStringLiteral("disabled"), disabled);
+    o.insert(QStringLiteral("isCompound"), isCompound);
+    if (!nestedClips.isEmpty()) {
+        o.insert(QStringLiteral("nestedClips"), nestedClips);
+    }
     o.insert(QStringLiteral("exposure"), exposure);
     o.insert(QStringLiteral("contrast"), contrast);
     o.insert(QStringLiteral("highlights"), highlights);
     o.insert(QStringLiteral("shadows"), shadows);
     o.insert(QStringLiteral("saturation"), saturation);
     o.insert(QStringLiteral("temperature"), temperature);
+    if (!keyframes.isEmpty()) {
+        QJsonArray kfArr;
+        for (const auto& k : keyframes) kfArr.append(k.toJson());
+        o.insert(QStringLiteral("keyframes"), kfArr);
+    }
     return o;
 }
 
@@ -73,12 +140,18 @@ ClipItem ClipItem::fromJson(const QJsonObject& obj) {
     c.linkedClipId = obj.value(QStringLiteral("linkedClipId")).toString();
     c.groupId = obj.value(QStringLiteral("groupId")).toString();
     c.disabled = obj.value(QStringLiteral("disabled")).toBool(false);
+    c.isCompound = obj.value(QStringLiteral("isCompound")).toBool(false);
+    c.nestedClips = obj.value(QStringLiteral("nestedClips")).toArray();
     c.exposure = obj.value(QStringLiteral("exposure")).toDouble(0.0);
     c.contrast = obj.value(QStringLiteral("contrast")).toDouble(1.0);
     c.highlights = obj.value(QStringLiteral("highlights")).toDouble(0.0);
     c.shadows = obj.value(QStringLiteral("shadows")).toDouble(0.0);
     c.saturation = obj.value(QStringLiteral("saturation")).toDouble(1.0);
     c.temperature = obj.value(QStringLiteral("temperature")).toDouble(0.0);
+    const QJsonArray kfArr = obj.value(QStringLiteral("keyframes")).toArray();
+    for (const auto& v : kfArr) {
+        c.keyframes.append(KeyframeItem::fromJson(v.toObject()));
+    }
     return c;
 }
 
@@ -111,12 +184,17 @@ QVariantMap ClipItem::toVariantMap() const {
     m.insert(QStringLiteral("linkedClipId"), linkedClipId);
     m.insert(QStringLiteral("groupId"), groupId);
     m.insert(QStringLiteral("disabled"), disabled);
+    m.insert(QStringLiteral("isCompound"), isCompound);
+    m.insert(QStringLiteral("nestedCount"), nestedClips.size());
     m.insert(QStringLiteral("exposure"), exposure);
     m.insert(QStringLiteral("contrast"), contrast);
     m.insert(QStringLiteral("highlights"), highlights);
     m.insert(QStringLiteral("shadows"), shadows);
     m.insert(QStringLiteral("saturation"), saturation);
     m.insert(QStringLiteral("temperature"), temperature);
+    QVariantList kfList;
+    for (const auto& k : keyframes) kfList.append(k.toVariantMap());
+    m.insert(QStringLiteral("keyframes"), kfList);
     return m;
 }
 

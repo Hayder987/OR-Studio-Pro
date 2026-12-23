@@ -40,11 +40,11 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 ## Phase 4 — Timeline & Editing Engine
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |
 |---|---|---|---|---|---|
-| P4-01 | Core timeline model & timebase | Rational ticks (`1/60000`s), tracks (Video/Audio/Text/Image/Adjustment/Effects/Subtitle), clips, transitions, markers | P2-01 | Unit tests cover overlap, gap, split, ripple, move, trim | Pending |
-| P4-02 | Interactive timeline tools | Selection, Track Select, Razor split, Trim/Ripple/Roll, Slip/Slide/Rate Stretch, Delete/Ripple Delete, Hand, Zoom, Snapping, Sync Lock | P2-05, P4-01 | Tools work live with undo/redo | Pending |
-| P4-03 | Multi-select, group, link/unlink & A/V detach | Group/ungroup, link/unlink, Extract/Detach audio into timeline audio track, Cover selection, markers/range I/O | P4-02 | Detach audio from `video-1.mp4` syncs cleanly | Pending |
-| P4-04 | Clip properties & keyframe engine | Inspector two-way binding, Linear/EaseIn/EaseOut/EaseInOut/Hold/Bezier keyframes, copy/paste, curve UI | P4-02 | Properties persist across save/close/reopen | Pending |
-| P4-05 | Timeline integration tests & M4 push | Test real sample-media editing, save/reopen, nested/compound basics; commit & push | P4-03, P4-04 | Save/reopen round-trip exact, pushed | Pending |
+| P4-01 | Core timeline model & timebase | Rational ticks (`1/60000`s), tracks (Video/Audio/Text/Image/Adjustment/Effects/Subtitle), clips, transitions, markers | P2-01 | Unit tests cover overlap, gap, split, ripple, move, trim | Done |
+| P4-02 | Interactive timeline tools | Selection, Track Select, Razor split, Trim/Ripple/Roll, Slip/Slide/Rate Stretch, Delete/Ripple Delete, Hand, Zoom, Snapping, Sync Lock | P2-05, P4-01 | Tools work live with undo/redo | Done |
+| P4-03 | Multi-select, group, link/unlink & A/V detach | Group/ungroup, link/unlink, Extract/Detach audio into timeline audio track, Cover selection, markers/range I/O | P4-02 | Detach audio from `video-1.mp4` syncs cleanly | Done |
+| P4-04 | Clip properties & keyframe engine | Inspector two-way binding, Linear/EaseIn/EaseOut/EaseInOut/Hold/Bezier keyframes, copy/paste, curve UI | P4-02 | Properties persist across save/close/reopen | Done |
+| P4-05 | Timeline integration tests & M4 push | Test real sample-media editing, save/reopen, nested/compound basics; commit & push | P4-03, P4-04 | Save/reopen round-trip exact, pushed | Done |
 
 ## Phase 5 — Playback & Rendering Pipeline
 | ID | Task | Scope | Deps | Acceptance Criteria | Status |

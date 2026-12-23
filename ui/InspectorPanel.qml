@@ -8,6 +8,9 @@ Rectangle {
     clip: true
 
     property string activeTab: "Basics"
+    property string keyPropFilter: "All"
+    property string newKeyProp: "opacity"
+    property string newKeyEasing: "ease_in_out"
     readonly property var selectedClip: timelineModel.selectedClip
     readonly property bool hasClip: timelineModel.selectedClipId !== "" && selectedClip.id !== undefined
 
@@ -21,6 +24,24 @@ Rectangle {
         color: Theme.border
     }
 
+    function hasKeyframeForProp(prop) {
+        var kfs = selectedClip.keyframes || [];
+        for (var i = 0; i < kfs.length; ++i) {
+            if (kfs[i].property === prop) return true;
+        }
+        return false;
+    }
+
+    function filteredKeyframes() {
+        var kfs = selectedClip.keyframes || [];
+        if (keyPropFilter === "All") return kfs;
+        var out = [];
+        for (var i = 0; i < kfs.length; ++i) {
+            if (kfs[i].property === keyPropFilter) out.push(kfs[i]);
+        }
+        return out;
+    }
+
     component PropField: ColumnLayout {
         property string label: ""
         property string unit: ""
@@ -30,9 +51,9 @@ Rectangle {
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
-            spacing: 4
-            Label { text: label; color: Theme.textMuted; font.pixelSize: 9; font.weight: Font.DemiBold; font.letterSpacing: 0.4; Layout.fillWidth: true }
-            Label { text: unit; color: Theme.textMuted; font.pixelSize: 9; visible: unit !== "" }
+            spacing: 6
+            Label { text: label; color: Theme.textMuted; font.pixelSize: 9; font.weight: Font.DemiBold; font.letterSpacing: 0.4; Layout.fillWidth: true; elide: Text.ElideRight }
+            Label { text: unit; color: Theme.textMuted; font.pixelSize: 9; visible: unit !== ""; Layout.leftMargin: 4 }
         }
         TextField {
             Layout.fillWidth: true
@@ -53,6 +74,7 @@ Rectangle {
 
     component SliderRow: ColumnLayout {
         property string label: ""
+        property string propKey: ""
         property real fromVal: 0
         property real toVal: 1
         property real val: 0
@@ -62,8 +84,25 @@ Rectangle {
         Layout.fillWidth: true
         RowLayout {
             Layout.fillWidth: true
+            spacing: 6
             Label { text: label; color: Theme.textSecondary; font.pixelSize: 11; Layout.fillWidth: true }
             Label { text: val.toFixed(2) + suffix; color: Theme.accentHover; font.pixelSize: 10; font.family: Theme.fontMono }
+            ToolButton {
+                visible: propKey !== ""
+                implicitWidth: 18; implicitHeight: 18; padding: 0
+                ToolTip.visible: hovered; ToolTip.text: "Add/update keyframe at playhead"
+                onClicked: {
+                    var rel = Math.max(0, timelineModel.playheadTicks - (inspector.selectedClip.startTicks || 0));
+                    timelineModel.addOrUpdateKeyframe(inspector.selectedClip.id, propKey, rel, val, inspector.newKeyEasing);
+                }
+                background: Rectangle { radius: 3; color: parent.hovered ? Theme.bgHover : "transparent" }
+                contentItem: Rectangle {
+                    width: 7; height: 7; rotation: 45; anchors.centerIn: parent
+                    color: (propKey !== "" && inspector.hasKeyframeForProp(propKey)) ? Theme.accentHover : "transparent"
+                    border.color: (propKey !== "" && inspector.hasKeyframeForProp(propKey)) ? Theme.accentHover : Theme.textMuted
+                    border.width: 1.2
+                }
+            }
         }
         Slider {
             Layout.fillWidth: true
@@ -95,7 +134,12 @@ Rectangle {
             ColumnLayout {
                 spacing: 0
                 Label { text: "Inspector"; color: Theme.textPrimary; font.pixelSize: 14; font.weight: Font.DemiBold }
-                Label { text: inspector.hasClip ? "Clip properties" : "No clip selected"; color: Theme.textMuted; font.pixelSize: 10 }
+                Label {
+                    text: timelineModel.selectedClipIds.length > 1
+                          ? (timelineModel.selectedClipIds.length + " clips selected")
+                          : (inspector.hasClip ? "Clip properties" : "No clip selected")
+                    color: Theme.textMuted; font.pixelSize: 10
+                }
             }
             Item { Layout.fillWidth: true }
             ToolButton {
@@ -136,7 +180,7 @@ Rectangle {
                 Rectangle {
                     radius: 9; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1
                     implicitWidth: typeBadge.implicitWidth + 12; implicitHeight: 19
-                    Label { id: typeBadge; anchors.centerIn: parent; text: (inspector.selectedClip.kind || "CLIP").toUpperCase(); color: Theme.accentHover; font.pixelSize: 8; font.weight: Font.Bold }
+                    Label { id: typeBadge; anchors.centerIn: parent; text: inspector.selectedClip.isCompound ? "COMPOUND" : (inspector.selectedClip.kind || "CLIP").toUpperCase(); color: Theme.accentHover; font.pixelSize: 8; font.weight: Font.Bold }
                 }
             }
         }
@@ -235,6 +279,41 @@ Rectangle {
                         }
                     }
 
+                    // Reverse & Mute/Disable toggles (styled dark checkboxes)
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 12
+                        CheckBox {
+                            id: revChk
+                            text: "Reverse"
+                            checked: inspector.selectedClip.reversed === true
+                            onToggled: timelineModel.updateClipProperty(inspector.selectedClip.id, "reversed", checked)
+                            indicator: Rectangle {
+                                implicitWidth: 14; implicitHeight: 14; radius: 3
+                                y: (parent.height - height) / 2
+                                color: revChk.checked ? Theme.accent : Theme.bgInput
+                                border.color: revChk.checked ? Theme.accentHover : Theme.borderStrong
+                                border.width: 1
+                                Rectangle { visible: revChk.checked; width: 6; height: 6; radius: 1.5; anchors.centerIn: parent; color: "#071117" }
+                            }
+                            contentItem: Label { leftPadding: 20; text: revChk.text; color: Theme.textSecondary; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+                        }
+                        CheckBox {
+                            id: disChk
+                            text: "Disabled"
+                            checked: inspector.selectedClip.disabled === true
+                            onToggled: timelineModel.updateClipProperty(inspector.selectedClip.id, "disabled", checked)
+                            indicator: Rectangle {
+                                implicitWidth: 14; implicitHeight: 14; radius: 3
+                                y: (parent.height - height) / 2
+                                color: disChk.checked ? Theme.warning : Theme.bgInput
+                                border.color: disChk.checked ? Theme.warning : Theme.borderStrong
+                                border.width: 1
+                                Rectangle { visible: disChk.checked; width: 6; height: 6; radius: 1.5; anchors.centerIn: parent; color: "#071117" }
+                            }
+                            contentItem: Label { leftPadding: 20; text: disChk.text; color: Theme.textSecondary; font.pixelSize: 11; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+
                     // Text content box for text clips
                     ColumnLayout {
                         visible: inspector.selectedClip.kind === "text" || inspector.selectedClip.kind === "subtitle"
@@ -249,10 +328,11 @@ Rectangle {
                         }
                     }
 
-                    // Freeze frame control (matches upper-ui.png)
+                    // Freeze frame control (cleanly spaced label & unit)
                     RowLayout {
-                        Layout.fillWidth: true; spacing: 8
+                        Layout.fillWidth: true; spacing: 6
                         PropField {
+                            Layout.fillWidth: true; Layout.minimumWidth: 108
                             label: "FREEZE"; unit: "sec"
                             value: (inspector.selectedClip.freezeFrameSec !== undefined && inspector.selectedClip.freezeFrameSec >= 0)
                                    ? Number(inspector.selectedClip.freezeFrameSec).toFixed(2) : "off"
@@ -262,18 +342,50 @@ Rectangle {
                             }
                         }
                         Button {
-                            text: "Hold"
-                            implicitHeight: 30; Layout.alignment: Qt.AlignBottom
+                            implicitHeight: 30; Layout.alignment: Qt.AlignBottom; leftPadding: 8; rightPadding: 8
                             onClicked: timelineModel.updateClipProperty(inspector.selectedClip.id, "freezeFrameSec", Math.max(0, (timelineModel.playheadTicks - inspector.selectedClip.startTicks) / 60000.0))
                             background: Rectangle { radius: Theme.radiusSm; color: Theme.bgRaised; border.color: Theme.borderStrong; border.width: 1 }
                             contentItem: Label { text: "Hold"; color: Theme.textPrimary; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                         Button {
-                            text: "Clear"
-                            implicitHeight: 30; Layout.alignment: Qt.AlignBottom
+                            implicitHeight: 30; Layout.alignment: Qt.AlignBottom; leftPadding: 7; rightPadding: 7
                             onClicked: timelineModel.updateClipProperty(inspector.selectedClip.id, "freezeFrameSec", -1.0)
                             background: Rectangle { radius: Theme.radiusSm; color: "transparent"; border.color: Theme.border; border.width: 1 }
                             contentItem: Label { text: "Clear"; color: Theme.textSecondary; font.pixelSize: 11; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+
+                    // Link / Group / Compound quick actions
+                    Rectangle { Layout.fillWidth: true; height: 1; color: Theme.border; Layout.topMargin: 2 }
+                    Label { text: "ORGANIZATION"; color: Theme.textMuted; font.pixelSize: 9; font.weight: Font.Bold; font.letterSpacing: 0.6 }
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Button {
+                            Layout.fillWidth: true; implicitHeight: 26
+                            onClicked: timelineModel.duplicateSelectedClips()
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgRaised; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { text: "Duplicate"; color: Theme.textPrimary; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            visible: (inspector.selectedClip.linkedClipId || "") !== ""
+                            Layout.fillWidth: true; implicitHeight: 26
+                            onClicked: timelineModel.unlinkClip(inspector.selectedClip.id)
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgRaised; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { text: "Unlink A/V"; color: Theme.accentHover; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            visible: inspector.selectedClip.isCompound === true
+                            Layout.fillWidth: true; implicitHeight: 26
+                            onClicked: timelineModel.expandCompoundClip(inspector.selectedClip.id)
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
+                            contentItem: Label { text: "Expand"; color: Theme.accentHover; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            visible: timelineModel.selectedClipIds.length >= 2
+                            Layout.fillWidth: true; implicitHeight: 26
+                            onClicked: timelineModel.groupSelectedClips()
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
+                            contentItem: Label { text: "Group"; color: Theme.accentHover; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                         }
                     }
                 }
@@ -283,11 +395,11 @@ Rectangle {
                     visible: inspector.activeTab === "Video"
                     Layout.fillWidth: true; spacing: 10
                     Label { text: "TRANSFORM"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold }
-                    SliderRow { label: "Opacity"; fromVal: 0; toVal: 1; val: inspector.selectedClip.opacity !== undefined ? inspector.selectedClip.opacity : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "opacity", v); } }
-                    SliderRow { label: "Scale"; fromVal: 0.1; toVal: 3.0; val: inspector.selectedClip.scale !== undefined ? inspector.selectedClip.scale : 1; suffix: "x"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "scale", v); } }
-                    SliderRow { label: "Rotation"; fromVal: -180; toVal: 180; val: inspector.selectedClip.rotation || 0; suffix: "°"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "rotation", v); } }
-                    SliderRow { label: "Position X"; fromVal: -1920; toVal: 1920; val: inspector.selectedClip.posX || 0; suffix: "px"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "posX", v); } }
-                    SliderRow { label: "Position Y"; fromVal: -1080; toVal: 1080; val: inspector.selectedClip.posY || 0; suffix: "px"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "posY", v); } }
+                    SliderRow { label: "Opacity"; propKey: "opacity"; fromVal: 0; toVal: 1; val: inspector.selectedClip.opacity !== undefined ? inspector.selectedClip.opacity : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "opacity", v); } }
+                    SliderRow { label: "Scale"; propKey: "scale"; fromVal: 0.1; toVal: 3.0; val: inspector.selectedClip.scale !== undefined ? inspector.selectedClip.scale : 1; suffix: "x"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "scale", v); } }
+                    SliderRow { label: "Rotation"; propKey: "rotation"; fromVal: -180; toVal: 180; val: inspector.selectedClip.rotation || 0; suffix: "°"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "rotation", v); } }
+                    SliderRow { label: "Position X"; propKey: "posX"; fromVal: -1920; toVal: 1920; val: inspector.selectedClip.posX || 0; suffix: "px"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "posX", v); } }
+                    SliderRow { label: "Position Y"; propKey: "posY"; fromVal: -1080; toVal: 1080; val: inspector.selectedClip.posY || 0; suffix: "px"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "posY", v); } }
                 }
 
                 // COLOR TAB
@@ -295,12 +407,12 @@ Rectangle {
                     visible: inspector.activeTab === "Color"
                     Layout.fillWidth: true; spacing: 10
                     Label { text: "COLOR GRADING"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold }
-                    SliderRow { label: "Exposure"; fromVal: -2.0; toVal: 2.0; val: inspector.selectedClip.exposure || 0; suffix: " EV"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "exposure", v); } }
-                    SliderRow { label: "Contrast"; fromVal: 0.0; toVal: 2.5; val: inspector.selectedClip.contrast !== undefined ? inspector.selectedClip.contrast : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "contrast", v); } }
-                    SliderRow { label: "Highlights"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.highlights || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "highlights", v); } }
-                    SliderRow { label: "Shadows"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.shadows || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "shadows", v); } }
-                    SliderRow { label: "Saturation"; fromVal: 0.0; toVal: 2.5; val: inspector.selectedClip.saturation !== undefined ? inspector.selectedClip.saturation : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "saturation", v); } }
-                    SliderRow { label: "Temperature"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.temperature || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "temperature", v); } }
+                    SliderRow { label: "Exposure"; propKey: "exposure"; fromVal: -2.0; toVal: 2.0; val: inspector.selectedClip.exposure || 0; suffix: " EV"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "exposure", v); } }
+                    SliderRow { label: "Contrast"; propKey: "contrast"; fromVal: 0.0; toVal: 2.5; val: inspector.selectedClip.contrast !== undefined ? inspector.selectedClip.contrast : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "contrast", v); } }
+                    SliderRow { label: "Highlights"; propKey: "highlights"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.highlights || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "highlights", v); } }
+                    SliderRow { label: "Shadows"; propKey: "shadows"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.shadows || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "shadows", v); } }
+                    SliderRow { label: "Saturation"; propKey: "saturation"; fromVal: 0.0; toVal: 2.5; val: inspector.selectedClip.saturation !== undefined ? inspector.selectedClip.saturation : 1; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "saturation", v); } }
+                    SliderRow { label: "Temperature"; propKey: "temperature"; fromVal: -1.0; toVal: 1.0; val: inspector.selectedClip.temperature || 0; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "temperature", v); } }
                     Label { text: "Color wheels, curves, LUTs & scopes connect in Phase 6."; color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
 
@@ -309,18 +421,157 @@ Rectangle {
                     visible: inspector.activeTab === "Audio"
                     Layout.fillWidth: true; spacing: 10
                     Label { text: "AUDIO MIX"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold }
-                    SliderRow { label: "Volume"; fromVal: 0.0; toVal: 2.0; val: inspector.selectedClip.volume !== undefined ? inspector.selectedClip.volume : 1; suffix: "x"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "volume", v); } }
+                    SliderRow { label: "Volume"; propKey: "volume"; fromVal: 0.0; toVal: 2.0; val: inspector.selectedClip.volume !== undefined ? inspector.selectedClip.volume : 1; suffix: "x"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "volume", v); } }
                     SliderRow { label: "Fade In"; fromVal: 0.0; toVal: 5.0; val: inspector.selectedClip.fadeInSec || 0; suffix: "s"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "fadeInSec", v); } }
                     SliderRow { label: "Fade Out"; fromVal: 0.0; toVal: 5.0; val: inspector.selectedClip.fadeOutSec || 0; suffix: "s"; onAdjusted: function(v) { timelineModel.updateClipProperty(inspector.selectedClip.id, "fadeOutSec", v); } }
                     Label { text: "EQ, compressor, limiter, denoise & ducking arrive in Phase 7."; color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                 }
 
-                // KEYS / FX TABS
-                Label {
+                // KEYS TAB (LIVE KEYFRAME & INTERPOLATION CURVE ENGINE)
+                ColumnLayout {
                     visible: inspector.activeTab === "Keys"
-                    text: "Keyframe interpolation curves (Linear, Ease In/Out, Hold, Bezier) are scheduled for Phase 4."
-                    color: Theme.textSecondary; font.pixelSize: 11; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                    Layout.fillWidth: true; spacing: 9
+
+                    Label { text: "KEYFRAMES & CURVES"; color: Theme.textMuted; font.pixelSize: 10; font.weight: Font.Bold }
+
+                    // Easing Curve Preview Canvas
+                    Rectangle {
+                        Layout.fillWidth: true; height: 84; radius: Theme.radiusMd
+                        color: Theme.bgInput; border.color: Theme.border; border.width: 1
+                        Canvas {
+                            id: curveCanvas
+                            anchors.fill: parent; anchors.margins: 10
+                            readonly property string easingDep: inspector.newKeyEasing
+                            onEasingDepChanged: requestPaint()
+                            Component.onCompleted: requestPaint()
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.reset();
+                                var w = width, h = height;
+                                ctx.strokeStyle = "#242E42"; ctx.lineWidth = 1;
+                                ctx.strokeRect(0, 0, w, h);
+                                ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+
+                                ctx.strokeStyle = "#22B8E6"; ctx.lineWidth = 2;
+                                ctx.beginPath();
+                                var steps = 40;
+                                for (var i = 0; i <= steps; ++i) {
+                                    var t = i / steps;
+                                    var y = t;
+                                    var em = inspector.newKeyEasing;
+                                    if (em === "hold") y = (t >= 1.0) ? 1.0 : 0.0;
+                                    else if (em === "ease_in") y = t * t;
+                                    else if (em === "ease_out") y = 1.0 - (1.0 - t) * (1.0 - t);
+                                    else if (em === "ease_in_out" || em === "bezier") y = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+                                    var px = t * w;
+                                    var py = h - y * h;
+                                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                                }
+                                ctx.stroke();
+                                ctx.fillStyle = "#38BDF8";
+                                ctx.beginPath(); ctx.arc(0, h, 3, 0, Math.PI * 2); ctx.arc(w, 0, 3, 0, Math.PI * 2); ctx.fill();
+                            }
+                        }
+                        Label {
+                            anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 6
+                            text: inspector.newKeyEasing.replace(/_/g, " ").toUpperCase()
+                            color: Theme.textMuted; font.pixelSize: 8; font.weight: Font.Bold
+                        }
+                    }
+
+                    // Add keyframe controls
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        ComboBox {
+                            Layout.fillWidth: true; implicitHeight: 26; font.pixelSize: 10
+                            model: ["opacity", "scale", "rotation", "posX", "posY", "volume", "exposure", "contrast", "saturation"]
+                            onCurrentTextChanged: inspector.newKeyProp = currentText
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { leftPadding: 8; rightPadding: 18; text: parent.displayText; color: Theme.textPrimary; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
+                            indicator: OrIcon { name: "chevronDown"; color: Theme.textSecondary; width: 10; height: 10; x: parent.width - 15; y: (parent.height - 10) / 2 }
+                        }
+                        ComboBox {
+                            implicitWidth: 96; implicitHeight: 26; font.pixelSize: 10
+                            model: ["linear", "ease_in", "ease_out", "ease_in_out", "hold", "bezier"]
+                            currentIndex: 3
+                            onCurrentTextChanged: inspector.newKeyEasing = currentText
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { leftPadding: 8; rightPadding: 18; text: parent.displayText; color: Theme.textPrimary; font.pixelSize: 10; verticalAlignment: Text.AlignVCenter }
+                            indicator: OrIcon { name: "chevronDown"; color: Theme.textSecondary; width: 10; height: 10; x: parent.width - 15; y: (parent.height - 10) / 2 }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Button {
+                            Layout.fillWidth: true; implicitHeight: 26
+                            onClicked: {
+                                var rel = Math.max(0, timelineModel.playheadTicks - (inspector.selectedClip.startTicks || 0));
+                                var curVal = inspector.selectedClip[inspector.newKeyProp];
+                                if (curVal === undefined) curVal = 1.0;
+                                timelineModel.addOrUpdateKeyframe(inspector.selectedClip.id, inspector.newKeyProp, rel, Number(curVal), inspector.newKeyEasing);
+                            }
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.accentSubtle; border.color: Theme.accent; border.width: 1 }
+                            contentItem: Label { text: "+ Add Key at Playhead"; color: Theme.accentHover; font.pixelSize: 10; font.weight: Font.Medium; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 6
+                        Button {
+                            Layout.fillWidth: true; implicitHeight: 24
+                            onClicked: timelineModel.copySelectedClipKeyframes(inspector.keyPropFilter)
+                            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgRaised; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { text: "Copy Keys"; color: Theme.textSecondary; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                        Button {
+                            enabled: timelineModel.hasCopiedKeyframes
+                            Layout.fillWidth: true; implicitHeight: 24
+                            onClicked: timelineModel.pasteKeyframesToSelectedClip("")
+                            background: Rectangle { radius: Theme.radiusSm; color: enabled ? Theme.bgRaised : "transparent"; border.color: Theme.border; border.width: 1 }
+                            contentItem: Label { text: "Paste Keys"; color: enabled ? Theme.textPrimary : Theme.textMuted; font.pixelSize: 10; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                        }
+                    }
+
+                    // Keyframes list
+                    Label {
+                        visible: inspector.filteredKeyframes().length === 0
+                        text: "No keyframes yet. Click ◆ next to any Video, Color, or Audio slider or use '+ Add Key at Playhead'."
+                        color: Theme.textMuted; font.pixelSize: 10; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                    }
+
+                    Repeater {
+                        model: inspector.filteredKeyframes()
+                        Rectangle {
+                            required property var modelData
+                            Layout.fillWidth: true; implicitHeight: 32; radius: Theme.radiusSm
+                            color: Theme.bgSurface; border.color: Theme.border; border.width: 1
+                            RowLayout {
+                                anchors.fill: parent; anchors.leftMargin: 7; anchors.rightMargin: 5; spacing: 5
+                                Rectangle { width: 6; height: 6; rotation: 45; color: Theme.accentHover }
+                                Label { text: modelData.property; color: Theme.textPrimary; font.pixelSize: 10; Layout.preferredWidth: 52; elide: Text.ElideRight }
+                                Label {
+                                    text: timelineModel.formatTicksShort(modelData.timeTicks)
+                                    color: Theme.textMuted; font.pixelSize: 9; font.family: Theme.fontMono
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onClicked: timelineModel.playheadTicks = (inspector.selectedClip.startTicks || 0) + modelData.timeTicks
+                                    }
+                                }
+                                Label { text: Number(modelData.value).toFixed(2); color: Theme.accentHover; font.pixelSize: 9; font.family: Theme.fontMono; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight }
+                                Label { text: modelData.easing; color: Theme.textMuted; font.pixelSize: 8 }
+                                ToolButton {
+                                    implicitWidth: 18; implicitHeight: 18; padding: 0
+                                    onClicked: timelineModel.removeKeyframe(inspector.selectedClip.id, modelData.id)
+                                    background: Rectangle { radius: 3; color: parent.hovered ? Theme.bgHover : "transparent" }
+                                    contentItem: OrIcon { name: "close"; color: Theme.textMuted; width: 9; height: 9; anchors.centerIn: parent }
+                                }
+                            }
+                        }
+                    }
                 }
+
+                // FX TAB
                 Label {
                     visible: inspector.activeTab === "FX"
                     text: "Clip effect stack & D3D11 HLSL shaders are scheduled for Phase 6."

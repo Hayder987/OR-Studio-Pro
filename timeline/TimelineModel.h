@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -17,7 +18,10 @@ class TimelineModel : public QObject {
     Q_PROPERTY(QVariantList markers READ markersVariant NOTIFY timelineChanged)
     Q_PROPERTY(qlonglong playheadTicks READ playheadTicks WRITE setPlayheadTicks NOTIFY playheadChanged)
     Q_PROPERTY(qlonglong durationTicks READ durationTicks NOTIFY timelineChanged)
+    Q_PROPERTY(qlonglong inPointTicks READ inPointTicks WRITE setInPointTicks NOTIFY timelineChanged)
+    Q_PROPERTY(qlonglong outPointTicks READ outPointTicks WRITE setOutPointTicks NOTIFY timelineChanged)
     Q_PROPERTY(QString selectedClipId READ selectedClipId WRITE setSelectedClipId NOTIFY selectionChanged)
+    Q_PROPERTY(QStringList selectedClipIds READ selectedClipIds NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedTrackId READ selectedTrackId WRITE setSelectedTrackId NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap selectedClip READ selectedClipVariant NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedClipTrackName READ selectedClipTrackName NOTIFY selectionChanged)
@@ -34,6 +38,7 @@ class TimelineModel : public QObject {
     Q_PROPERTY(QString playheadShort READ playheadShort NOTIFY playheadChanged)
     Q_PROPERTY(QString durationShort READ durationShort NOTIFY timelineChanged)
     Q_PROPERTY(int trackCount READ trackCount NOTIFY timelineChanged)
+    Q_PROPERTY(bool hasCopiedKeyframes READ hasCopiedKeyframes NOTIFY selectionChanged)
 
 public:
     explicit TimelineModel(CommandStack* commandStack, QObject* parent = nullptr);
@@ -46,18 +51,25 @@ public:
     QVariantList markersVariant() const;
     QList<TrackItem>& rawTracks() { return m_tracks; }
     const QList<TrackItem>& rawTracks() const { return m_tracks; }
+    const QList<MarkerItem>& rawMarkers() const { return m_markers; }
 
     qlonglong playheadTicks() const { return static_cast<qlonglong>(m_playheadTicks); }
     void setPlayheadTicks(qlonglong ticks);
     qlonglong durationTicks() const;
+    qlonglong inPointTicks() const { return static_cast<qlonglong>(m_inPointTicks); }
+    void setInPointTicks(qlonglong ticks);
+    qlonglong outPointTicks() const { return static_cast<qlonglong>(m_outPointTicks); }
+    void setOutPointTicks(qlonglong ticks);
     int trackCount() const { return m_tracks.size(); }
 
     QString selectedClipId() const { return m_selectedClipId; }
     void setSelectedClipId(const QString& id);
+    QStringList selectedClipIds() const { return m_selectedClipIds; }
     QString selectedTrackId() const { return m_selectedTrackId; }
     void setSelectedTrackId(const QString& id);
     QVariantMap selectedClipVariant() const;
     QString selectedClipTrackName() const;
+    bool hasCopiedKeyframes() const { return !m_copiedKeyframes.isEmpty(); }
 
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
     void setPixelsPerSecond(double pps);
@@ -81,23 +93,75 @@ public:
     QString playheadShort() const;
     QString durationShort() const;
 
-    // QML-invokable editing operations (undoable via CommandStack)
+    // Track operations
     Q_INVOKABLE QString addTrack(const QString& kindStr, const QString& name = QString());
     Q_INVOKABLE bool removeTrack(const QString& trackId);
     Q_INVOKABLE void toggleTrackLocked(const QString& trackId);
     Q_INVOKABLE void toggleTrackVisible(const QString& trackId);
     Q_INVOKABLE void toggleTrackMuted(const QString& trackId);
     Q_INVOKABLE void toggleTrackSolo(const QString& trackId);
+    Q_INVOKABLE void toggleTrackSyncLocked(const QString& trackId);
+    Q_INVOKABLE void setTrackVolume(const QString& trackId, double volume);
+    Q_INVOKABLE void setTrackPan(const QString& trackId, double pan);
 
+    // Selection
+    Q_INVOKABLE void selectClip(const QString& clipId, bool additive = false);
+    Q_INVOKABLE void clearSelection();
+    Q_INVOKABLE bool isClipSelected(const QString& clipId) const;
+
+    // Clip editing (undoable via CommandStack)
     Q_INVOKABLE QString addClip(const QString& trackId, const QVariantMap& clipData);
     Q_INVOKABLE bool moveClip(const QString& clipId, qlonglong newStartTicks, bool applySnap = true);
+    Q_INVOKABLE bool moveClipToTrack(const QString& clipId, const QString& targetTrackId,
+                                     qlonglong newStartTicks, bool applySnap = true);
     Q_INVOKABLE bool trimClipLeft(const QString& clipId, qlonglong newStartTicks);
     Q_INVOKABLE bool trimClipRight(const QString& clipId, qlonglong newDurationTicks);
+    Q_INVOKABLE bool rollEdit(const QString& leftClipId, const QString& rightClipId, qlonglong newCutTicks);
+    Q_INVOKABLE bool slipClip(const QString& clipId, qlonglong deltaSourceTicks);
+    Q_INVOKABLE bool slideClip(const QString& clipId, qlonglong newStartTicks);
+    Q_INVOKABLE bool rateStretchClip(const QString& clipId, qlonglong newDurationTicks);
     Q_INVOKABLE bool splitClipAtPlayhead(const QString& clipId = QString());
+    Q_INVOKABLE bool splitClipAtTicks(const QString& clipId, qlonglong splitTicks);
     Q_INVOKABLE bool deleteSelectedClip(bool ripple = false);
+    Q_INVOKABLE QStringList duplicateSelectedClips();
     Q_INVOKABLE bool updateClipProperty(const QString& clipId, const QString& key, const QVariant& value);
+
+    // Group / Link / Compound
+    Q_INVOKABLE QString groupSelectedClips();
+    Q_INVOKABLE void ungroupSelectedClips();
+    Q_INVOKABLE bool linkClips(const QString& clipIdA, const QString& clipIdB);
+    Q_INVOKABLE void unlinkClip(const QString& clipId);
+    Q_INVOKABLE QString createCompoundClipFromSelection(const QString& name = QString());
+    Q_INVOKABLE bool expandCompoundClip(const QString& clipId);
+
+    // Markers & Range
     Q_INVOKABLE QString addMarkerAtPlayhead(const QString& label = QString());
+    Q_INVOKABLE bool removeMarker(const QString& markerId);
+    Q_INVOKABLE void setInPointAtPlayhead();
+    Q_INVOKABLE void setOutPointAtPlayhead();
+    Q_INVOKABLE void clearInOutRange();
+
+    // Transitions
+    Q_INVOKABLE QString addTransitionAtSelectedCut(const QString& type = QStringLiteral("dissolve"),
+                                                   const QString& label = QStringLiteral("Cross Dissolve"),
+                                                   double durationSec = 1.0);
     Q_INVOKABLE QString addDissolveAtSelectedCut();
+
+    // Keyframe engine
+    Q_INVOKABLE QString addOrUpdateKeyframe(const QString& clipId, const QString& property,
+                                            qlonglong relTimeTicks, double value,
+                                            const QString& easing = QStringLiteral("linear"));
+    Q_INVOKABLE bool removeKeyframe(const QString& clipId, const QString& keyframeId);
+    Q_INVOKABLE bool setKeyframeEasing(const QString& clipId, const QString& keyframeId,
+                                       const QString& easing);
+    Q_INVOKABLE int copySelectedClipKeyframes(const QString& property = QString());
+    Q_INVOKABLE int pasteKeyframesToSelectedClip(const QString& propertyOverride = QString());
+    Q_INVOKABLE double evaluatePropertyAt(const QString& clipId, const QString& property,
+                                          qlonglong timelineTicks) const;
+    static double applyEasing(const QString& easing, double t,
+                              double x1 = 0.42, double y1 = 0.0, double x2 = 0.58, double y2 = 1.0);
+
+    // Transport helpers & formatting
     Q_INVOKABLE void stepFrames(int deltaFrames);
     Q_INVOKABLE QString formatTicksShort(qlonglong ticks) const;
     Q_INVOKABLE QString formatTicksTimecode(qlonglong ticks) const;
@@ -120,6 +184,7 @@ private:
                              const QList<MarkerItem>& beforeMarkers, const QString& beforeSel,
                              const QList<TrackItem>& afterTracks,
                              const QList<MarkerItem>& afterMarkers, const QString& afterSel);
+    QStringList expandLinkedAndGrouped(const QList<TrackItem>& tracks, const QStringList& seedIds) const;
     ClipItem* findClipMutable(const QString& clipId, TrackItem** outTrack = nullptr);
     const ClipItem* findClipConst(const QString& clipId, const TrackItem** outTrack = nullptr) const;
 
@@ -127,7 +192,10 @@ private:
     QList<TrackItem> m_tracks;
     QList<MarkerItem> m_markers;
     int64_t m_playheadTicks = 0;
+    int64_t m_inPointTicks = -1;
+    int64_t m_outPointTicks = -1;
     QString m_selectedClipId;
+    QStringList m_selectedClipIds;
     QString m_selectedTrackId;
     double m_pixelsPerSecond = 110.0;
     bool m_snappingEnabled = true;
@@ -137,6 +205,7 @@ private:
     QString m_coverPath;
     int m_fpsNum = 30;
     int m_fpsDen = 1;
+    QList<KeyframeItem> m_copiedKeyframes;
 };
 
 } // namespace orstudio

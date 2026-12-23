@@ -308,6 +308,127 @@ private slots:
 
         db.close();
     }
+
+    void timelineAdvancedToolsAndKeyframes() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("m4.db"))));
+        CommandStack stack;
+        TimelineModel tl(&stack);
+        ProjectModel proj(&stack, &tl, &db);
+        QVERIFY(proj.createProject({
+            {QStringLiteral("name"), QStringLiteral("Phase4EngineTest")},
+            {QStringLiteral("location"), dir.path()},
+            {QStringLiteral("width"), 1920},
+            {QStringLiteral("height"), 1080},
+            {QStringLiteral("fpsNum"), 30},
+            {QStringLiteral("fpsDen"), 1}
+        }));
+
+        const QString vTrk = tl.firstTrackIdByKind(QStringLiteral("video"));
+        const QString aTrk = tl.firstTrackIdByKind(QStringLiteral("audio"));
+        const QString c1 = tl.addClip(vTrk, {
+            {QStringLiteral("name"), QStringLiteral("A.mp4")},
+            {QStringLiteral("kind"), QStringLiteral("video")},
+            {QStringLiteral("startTicks"), 0LL},
+            {QStringLiteral("durationTicks"), 300000LL} // 5s
+        });
+        const QString c2 = tl.addClip(vTrk, {
+            {QStringLiteral("name"), QStringLiteral("B.mp4")},
+            {QStringLiteral("kind"), QStringLiteral("video")},
+            {QStringLiteral("startTicks"), 300000LL},
+            {QStringLiteral("durationTicks"), 300000LL} // 5s
+        });
+        const QString a1 = tl.addClip(aTrk, {
+            {QStringLiteral("name"), QStringLiteral("AudioA.wav")},
+            {QStringLiteral("kind"), QStringLiteral("audio")},
+            {QStringLiteral("startTicks"), 0LL},
+            {QStringLiteral("durationTicks"), 300000LL}
+        });
+
+        // Roll edit shifts cut 5s -> 4s
+        QVERIFY(tl.rollEdit(c1, c2, 240000LL));
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("durationTicks")).toLongLong(), 240000LL);
+        QCOMPARE(tl.findClip(c2).value(QStringLiteral("startTicks")).toLongLong(), 240000LL);
+        QCOMPARE(tl.findClip(c2).value(QStringLiteral("durationTicks")).toLongLong(), 360000LL);
+
+        // Slip clip shifts sourceInTicks without changing timeline span
+        QVERIFY(tl.slipClip(c2, 120000LL));
+        QCOMPARE(tl.findClip(c2).value(QStringLiteral("startTicks")).toLongLong(), 240000LL);
+        QVERIFY(tl.findClip(c2).value(QStringLiteral("sourceInTicks")).toLongLong() >= 60000LL);
+
+        // Rate stretch doubles duration -> halves speed
+        const double oldSpeed = tl.findClip(c1).value(QStringLiteral("speed")).toDouble();
+        QVERIFY(tl.rateStretchClip(c1, 480000LL));
+        QVERIFY(std::abs(tl.findClip(c1).value(QStringLiteral("speed")).toDouble() - (oldSpeed * 0.5)) < 0.02);
+        QVERIFY(stack.undo()); // undo rate stretch to restore clean boundary
+
+        // Link A/V and move together
+        QVERIFY(tl.linkClips(c1, a1));
+        QVERIFY(tl.moveClip(c1, 60000LL, false));
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("startTicks")).toLongLong(), 60000LL);
+        QCOMPARE(tl.findClip(a1).value(QStringLiteral("startTicks")).toLongLong(), 60000LL);
+
+        // Multi-select + group
+        tl.selectClip(c1, false);
+        tl.selectClip(c2, true);
+        QCOMPARE(tl.selectedClipIds().size(), 2);
+        const QString gid = tl.groupSelectedClips();
+        QVERIFY(!gid.isEmpty());
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("groupId")).toString(), gid);
+        QCOMPARE(tl.findClip(c2).value(QStringLiteral("groupId")).toString(), gid);
+
+        // Keyframe interpolation (linear, ease_in, ease_out, ease_in_out, hold, bezier)
+        QVERIFY(!tl.addOrUpdateKeyframe(c1, QStringLiteral("opacity"), 0LL, 0.0, QStringLiteral("linear")).isEmpty());
+        QVERIFY(!tl.addOrUpdateKeyframe(c1, QStringLiteral("opacity"), 120000LL, 1.0, QStringLiteral("hold")).isEmpty());
+        QVERIFY(!tl.addOrUpdateKeyframe(c1, QStringLiteral("opacity"), 240000LL, 0.5, QStringLiteral("linear")).isEmpty());
+        // c1 starts at 60000 -> midpoint of [0..120000] rel is timelineTicks = 120000
+        QVERIFY(std::abs(tl.evaluatePropertyAt(c1, QStringLiteral("opacity"), 120000LL) - 0.5) < 0.01);
+        // Between rel 120000 and 240000 with hold easing -> stays at 1.0
+        QVERIFY(std::abs(tl.evaluatePropertyAt(c1, QStringLiteral("opacity"), 240000LL) - 1.0) < 0.01);
+        QVERIFY(std::abs(tl.evaluatePropertyAt(c1, QStringLiteral("opacity"), 300000LL) - 0.5) < 0.01);
+        QVERIFY(TimelineModel::applyEasing(QStringLiteral("ease_in"), 0.5) < 0.5);
+        QVERIFY(TimelineModel::applyEasing(QStringLiteral("ease_out"), 0.5) > 0.5);
+        QVERIFY(std::abs(TimelineModel::applyEasing(QStringLiteral("bezier"), 0.5) - 0.5) < 0.05);
+
+        // Copy / paste keyframes to c2
+        tl.selectClip(c1, false);
+        QCOMPARE(tl.copySelectedClipKeyframes(QStringLiteral("opacity")), 3);
+        tl.selectClip(c2, false);
+        QCOMPARE(tl.pasteKeyframesToSelectedClip(), 3);
+
+        // Range In/Out + save/reopen exact round-trip
+        tl.setPlayheadTicks(30000LL);
+        tl.setInPointAtPlayhead();
+        tl.setPlayheadTicks(210000LL);
+        tl.setOutPointAtPlayhead();
+        const QString pPath = proj.projectPath();
+        QVERIFY(proj.saveProject());
+
+        ProjectModel proj2(&stack, &tl, &db);
+        QVERIFY(proj2.openProject(pPath));
+        QCOMPARE(tl.inPointTicks(), 30000LL);
+        QCOMPARE(tl.outPointTicks(), 210000LL);
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("keyframes")).toList().size(), 3);
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("linkedClipId")).toString(), a1);
+        QCOMPARE(tl.findClip(c1).value(QStringLiteral("groupId")).toString(), gid);
+
+        // Compound clip create + expand round-trip
+        tl.selectClip(c1, false);
+        tl.selectClip(c2, true);
+        const QString compId = tl.createCompoundClipFromSelection(QStringLiteral("MainSeq"));
+        QVERIFY(!compId.isEmpty());
+        QCOMPARE(tl.findClip(compId).value(QStringLiteral("isCompound")).toBool(), true);
+        QCOMPARE(tl.findClip(compId).value(QStringLiteral("nestedCount")).toInt(), 2);
+        QVERIFY(tl.expandCompoundClip(compId));
+        QVERIFY(!tl.findClip(c1).isEmpty());
+        QVERIFY(!tl.findClip(c2).isEmpty());
+
+        db.close();
+    }
 };
 
 QTEST_GUILESS_MAIN(FoundationTests)

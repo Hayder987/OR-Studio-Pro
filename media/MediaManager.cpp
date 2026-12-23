@@ -890,6 +890,7 @@ bool MediaManager::extractAudioFromSelectedClip() {
 
     importFiles({outPath}, QStringLiteral("Audio"));
     const QVariantMap mediaItem = m_project->findMediaByPath(outPath);
+    const QString videoClipId = sel.value(QStringLiteral("id")).toString();
     const QString audioTrackId = m_timeline->firstTrackIdByKind(QStringLiteral("audio"));
     const QString newClipId = m_timeline->addClip(audioTrackId, {
         {QStringLiteral("mediaId"), mediaItem.value(QStringLiteral("id"))},
@@ -899,6 +900,9 @@ bool MediaManager::extractAudioFromSelectedClip() {
         {QStringLiteral("startTicks"), sel.value(QStringLiteral("startTicks"))},
         {QStringLiteral("durationTicks"), sel.value(QStringLiteral("durationTicks"))}
     });
+    if (!videoClipId.isEmpty() && !newClipId.isEmpty()) {
+        m_timeline->linkClips(videoClipId, newClipId);
+    }
     emit audioExtracted(outPath, newClipId);
     Logger::info(QStringLiteral("media"), QStringLiteral("Extracted audio to timeline: %1").arg(outPath));
     return !newClipId.isEmpty();
