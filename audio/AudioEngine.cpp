@@ -192,12 +192,13 @@ void AudioEngine::updateMeters() {
         }
     }
 
-    // Smooth decay ballistics
+    // Smooth decay ballistics + clipping detection (>0.98 peak / >0 dBFS pre-limiter)
     m_meterLeft = (targetL > m_meterLeft) ? targetL : (m_meterLeft * 0.80);
     m_meterRight = (targetR > m_meterRight) ? targetR : (m_meterRight * 0.80);
     const double peak = std::max(m_meterLeft, m_meterRight);
     m_meterPeakDb = peak > 0.001 ? std::max(-60.0, 20.0 * std::log10(peak)) : -60.0;
-    if (peak > 0.001 || m_playback->playing()) {
+    m_clippingDetected = (peak >= 0.98);
+    if (peak > 0.001 || (m_playback && m_playback->playing())) {
         emit metersChanged();
     }
 }
@@ -280,17 +281,49 @@ QStringList AudioEngine::buildFfmpegAudioFilters(const QVariantMap& clipParams,
                                                  double trackVolume,
                                                  double clipDurationSec) {
     QStringList f;
-    const double vol = std::clamp(clipParams.value(QStringLiteral("volume"), 1.0).toDouble() * trackVolume, 0.0, 4.0);
+    const double rawGain = clipParams.value(QStringLiteral("volume"), 1.0).toDouble() * trackVolume;
+    const double vol = std::clamp(rawGain, 0.0, 4.0);
     if (std::abs(vol - 1.0) > 0.01) {
         f << QStringLiteral("volume=%1").arg(vol, 0, 'f', 3);
     }
 
+    // High-pass / Low-pass filters
+    const double hpHz = clipParams.value(QStringLiteral("highPassHz"), 0.0).toDouble();
+    if (hpHz >= 20.0) {
+        f << QStringLiteral("highpass=f=%1").arg(std::clamp(hpHz, 20.0, 500.0), 0, 'f', 0);
+    }
+    const double lpHz = clipParams.value(QStringLiteral("lowPassHz"), 0.0).toDouble();
+    if (lpHz >= 500.0 && lpHz <= 19500.0) {
+        f << QStringLiteral("lowpass=f=%1").arg(lpHz, 0, 'f', 0);
+    }
+
+    // 3-band parametric EQ
     const double eqL = clipParams.value(QStringLiteral("eqLow"), 0.0).toDouble();
     const double eqM = clipParams.value(QStringLiteral("eqMid"), 0.0).toDouble();
     const double eqH = clipParams.value(QStringLiteral("eqHigh"), 0.0).toDouble();
+    const double eqMidFreq = std::clamp(clipParams.value(QStringLiteral("eqMidFreq"), 1000.0).toDouble(), 200.0, 6000.0);
     if (std::abs(eqL) > 0.1) f << QStringLiteral("equalizer=f=120:t=q:w=1.0:g=%1").arg(std::clamp(eqL, -18.0, 18.0), 0, 'f', 1);
-    if (std::abs(eqM) > 0.1) f << QStringLiteral("equalizer=f=1000:t=q:w=1.0:g=%1").arg(std::clamp(eqM, -18.0, 18.0), 0, 'f', 1);
+    if (std::abs(eqM) > 0.1) f << QStringLiteral("equalizer=f=%1:t=q:w=1.2:g=%2").arg(eqMidFreq, 0, 'f', 0).arg(std::clamp(eqM, -18.0, 18.0), 0, 'f', 1);
     if (std::abs(eqH) > 0.1) f << QStringLiteral("equalizer=f=8000:t=q:w=1.0:g=%1").arg(std::clamp(eqH, -18.0, 18.0), 0, 'f', 1);
+
+    // Voice enhancement (high-pass rumble cut + presence boost + light compression)
+    const double voice = clipParams.value(QStringLiteral("voiceEnhance"), 0.0).toDouble();
+    if (voice > 0.05) {
+        const double v = std::clamp(voice, 0.0, 1.0);
+        f << QStringLiteral("highpass=f=85,equalizer=f=3200:t=q:w=1.4:g=%1,acompressor=threshold=-20dB:ratio=%2:attack=8:release=100")
+                 .arg(v * 5.0, 0, 'f', 1).arg(1.5 + v * 2.5, 0, 'f', 1);
+    }
+
+    // Pitch shift (preserves duration via compensating atempo)
+    const double pitchSt = std::clamp(clipParams.value(QStringLiteral("pitchSemitones"), 0.0).toDouble(), -12.0, 12.0);
+    if (std::abs(pitchSt) > 0.1) {
+        const double ratio = std::pow(2.0, pitchSt / 12.0);
+        f << QStringLiteral("asetrate=48000*%1,aresample=48000").arg(ratio, 0, 'f', 4);
+        double inv = 1.0 / ratio;
+        while (inv > 2.0) { f << QStringLiteral("atempo=2.0"); inv /= 2.0; }
+        while (inv < 0.5) { f << QStringLiteral("atempo=0.5"); inv /= 0.5; }
+        f << QStringLiteral("atempo=%1").arg(inv, 0, 'f', 4);
+    }
 
     const double denoise = clipParams.value(QStringLiteral("denoiseAmount"), 0.0).toDouble();
     if (denoise > 0.05) {
@@ -306,6 +339,10 @@ QStringList AudioEngine::buildFfmpegAudioFilters(const QVariantMap& clipParams,
         const double ratio = 1.0 + std::clamp(comp, 0.0, 1.0) * 7.0;
         f << QStringLiteral("acompressor=threshold=-18dB:ratio=%1:attack=10:release=120").arg(ratio, 0, 'f', 1);
     }
+    const double duck = clipParams.value(QStringLiteral("duckingAmount"), 0.0).toDouble();
+    if (duck > 0.05) {
+        f << QStringLiteral("acompressor=threshold=-26dB:ratio=%1:attack=15:release=300").arg(1.0 + std::clamp(duck, 0.0, 1.0) * 6.0, 0, 'f', 1);
+    }
     const double rev = clipParams.value(QStringLiteral("reverbAmount"), 0.0).toDouble();
     if (rev > 0.05) {
         f << QStringLiteral("aecho=0.8:0.88:60:%1").arg(std::clamp(rev * 0.5, 0.05, 0.5), 0, 'f', 2);
@@ -313,22 +350,29 @@ QStringList AudioEngine::buildFfmpegAudioFilters(const QVariantMap& clipParams,
     if (clipParams.value(QStringLiteral("normalizeEnabled"), false).toBool()) {
         f << QStringLiteral("dynaudnorm=f=150:g=15");
     }
-    if (clipParams.value(QStringLiteral("limiterEnabled"), false).toBool()) {
-        f << QStringLiteral("alimiter=limit=0.95");
+    if (clipParams.value(QStringLiteral("monoDownmix"), false).toBool()) {
+        f << QStringLiteral("pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1");
+    } else {
+        const double pan = std::clamp(clipParams.value(QStringLiteral("pan"), 0.0).toDouble(), -1.0, 1.0);
+        if (std::abs(pan) > 0.02) {
+            const double lGain = std::min(1.0, 1.0 - pan);
+            const double rGain = std::min(1.0, 1.0 + pan);
+            f << QStringLiteral("pan=stereo|c0=%1*c0|c1=%2*c1").arg(lGain, 0, 'f', 2).arg(rGain, 0, 'f', 2);
+        }
     }
 
-    const double pan = std::clamp(clipParams.value(QStringLiteral("pan"), 0.0).toDouble(), -1.0, 1.0);
-    if (std::abs(pan) > 0.02) {
-        const double lGain = std::min(1.0, 1.0 - pan);
-        const double rGain = std::min(1.0, 1.0 + pan);
-        f << QStringLiteral("pan=stereo|c0=%1*c0|c1=%2*c1").arg(lGain, 0, 'f', 2).arg(rGain, 0, 'f', 2);
+    // Safe gain-staging limiter protection (always enforced when explicitly enabled OR when gain > 1.0)
+    if (clipParams.value(QStringLiteral("limiterEnabled"), true).toBool() || rawGain > 1.02) {
+        f << QStringLiteral("alimiter=limit=0.95:attack=5:release=50");
     }
 
-    const double fadeIn = clipParams.value(QStringLiteral("fadeInSec"), 0.0).toDouble();
+    const double fadeIn = std::max(clipParams.value(QStringLiteral("fadeInSec"), 0.0).toDouble(),
+                                   clipParams.value(QStringLiteral("crossfadeSec"), 0.0).toDouble() * 0.5);
     if (fadeIn > 0.02) {
         f << QStringLiteral("afade=t=in:st=0:d=%1").arg(fadeIn, 0, 'f', 2);
     }
-    const double fadeOut = clipParams.value(QStringLiteral("fadeOutSec"), 0.0).toDouble();
+    const double fadeOut = std::max(clipParams.value(QStringLiteral("fadeOutSec"), 0.0).toDouble(),
+                                    clipParams.value(QStringLiteral("crossfadeSec"), 0.0).toDouble() * 0.5);
     if (fadeOut > 0.02 && clipDurationSec > fadeOut + 0.05) {
         f << QStringLiteral("afade=t=out:st=%1:d=%2").arg(clipDurationSec - fadeOut, 0, 'f', 2).arg(fadeOut, 0, 'f', 2);
     }

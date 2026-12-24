@@ -20,8 +20,12 @@
 #include <QColor>
 #include <QDir>
 #include <QFile>
+#include <QHostAddress>
 #include <QImage>
+#include <QProcess>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtTest>
 
 using namespace orstudio;
@@ -119,6 +123,7 @@ private slots:
     void storageDbCrud() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
         StorageDb db;
         QVERIFY(db.open(dir.filePath(QStringLiteral("test.db"))));
         QVERIFY(db.upsertMediaCache({
@@ -723,6 +728,7 @@ private slots:
 
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
         StorageDb db;
         QVERIFY(db.open(dir.filePath(QStringLiteral("exp.db"))));
         CommandStack cs;
@@ -805,7 +811,511 @@ private slots:
         qInfo() << "Verified real export MP4 & re-import:" << probe;
         db.close();
     }
+
+    void testUpgradeEffectsAndTransitionsWithFfmpeg() {
+        EffectRegistry reg;
+        QCOMPARE(reg.effectSpecs().size(), 30);
+        QCOMPARE(reg.transitionSpecs().size(), 30);
+
+        HardwareInfo hw;
+        hw.probe();
+        if (hw.ffmpegPath().isEmpty()) {
+            QSKIP("ffmpeg not on PATH");
+        }
+
+        auto runFfmpeg = [&](const QStringList& args, QString* errOut) -> bool {
+            QProcess p;
+            p.start(hw.ffmpegPath(), args);
+            if (!p.waitForFinished(15000)) {
+                p.kill();
+                if (errOut) *errOut = QStringLiteral("timeout");
+                return false;
+            }
+            if (p.exitCode() != 0) {
+                if (errOut) *errOut = QString::fromUtf8(p.readAllStandardError()).right(400);
+                return false;
+            }
+            return true;
+        };
+
+        // Test all 30 effects against REAL FFmpeg 9.x
+        QStringList failedFx;
+        for (const auto& spec : reg.effectSpecs()) {
+            QJsonArray arr;
+            arr.append(EffectRegistry::defaultEffectInstance(spec.id));
+            const QString chain = EffectRegistry::buildFfmpegVideoFilterChain(arr, QStringLiteral("t"));
+            QString err;
+            const bool ok = runFfmpeg({
+                QStringLiteral("-v"), QStringLiteral("error"),
+                QStringLiteral("-f"), QStringLiteral("lavfi"),
+                QStringLiteral("-i"), QStringLiteral("testsrc=size=160x90:rate=10:duration=0.3"),
+                QStringLiteral("-vf"), chain,
+                QStringLiteral("-frames:v"), QStringLiteral("2"),
+                QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")
+            }, &err);
+            if (!ok) {
+                failedFx << QStringLiteral("%1 (%2): %3").arg(spec.id, chain, err.simplified());
+            }
+        }
+        if (!failedFx.isEmpty()) qWarning() << "Failed effects:" << failedFx;
+        QVERIFY2(failedFx.isEmpty(), qPrintable(failedFx.join(QStringLiteral("\n"))));
+
+        // Test all 30 transitions via FFmpeg xfade
+        QStringList failedTr;
+        for (const auto& tr : reg.transitionSpecs()) {
+            const QString xname = EffectRegistry::ffmpegXfadeName(tr.id);
+            const QString graph = QStringLiteral("[0:v]setsar=1[a];[1:v]setsar=1[b];[a][b]xfade=transition=%1:duration=0.2:offset=0.2[v]").arg(xname);
+            QString err;
+            const bool ok = runFfmpeg({
+                QStringLiteral("-v"), QStringLiteral("error"),
+                QStringLiteral("-f"), QStringLiteral("lavfi"),
+                QStringLiteral("-i"), QStringLiteral("color=c=blue:size=160x90:rate=10:duration=0.4"),
+                QStringLiteral("-f"), QStringLiteral("lavfi"),
+                QStringLiteral("-i"), QStringLiteral("color=c=red:size=160x90:rate=10:duration=0.4"),
+                QStringLiteral("-filter_complex"), graph,
+                QStringLiteral("-map"), QStringLiteral("[v]"),
+                QStringLiteral("-frames:v"), QStringLiteral("3"),
+                QStringLiteral("-f"), QStringLiteral("null"), QStringLiteral("-")
+            }, &err);
+            if (!ok) {
+                failedTr << QStringLiteral("%1 (xfade=%2): %3").arg(tr.id, xname, err.simplified());
+            }
+        }
+        if (!failedTr.isEmpty()) qWarning() << "Failed transitions:" << failedTr;
+        QVERIFY2(failedTr.isEmpty(), qPrintable(failedTr.join(QStringLiteral("\n"))));
+    }
+
+    void testUpgradeTitlesStickersMasksAndAudio() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        SubtitleCodec sc;
+        QCOMPARE(sc.titleTemplatesVariant().size(), 30);
+        QCOMPARE(sc.stickerPresetsVariant().size(), 30);
+
+        // User text preset save / list / remove
+        QVERIFY(sc.saveUserTextPreset(QStringLiteral("QA_Neon"), {{QStringLiteral("textColor"), QStringLiteral("#38BDF8")}}));
+        QVERIFY(!sc.listUserTextPresets().isEmpty());
+        QVERIFY(sc.removeUserTextPreset(QStringLiteral("QA_Neon")));
+
+        // Styled text PNG rendering with gradient & shadow
+        ClipItem textClip;
+        textClip.kind = QStringLiteral("text");
+        textClip.textContent = QStringLiteral("OR Studio Pro Title");
+        textClip.textFontSize = 54;
+        textClip.textGradientEnabled = true;
+        textClip.textGradientStart = QStringLiteral("#FFFFFF");
+        textClip.textGradientEnd = QStringLiteral("#38BDF8");
+        textClip.textAnimationIn = QStringLiteral("fade");
+        textClip.durationTicks = 180000;
+        const QString textPng = dir.filePath(QStringLiteral("styled_title.png"));
+        QVERIFY(!SubtitleCodec::renderStyledTextPng(textClip, 640, 360, textPng, 1.0).isEmpty());
+        QVERIFY(QFile::exists(textPng));
+        QImage tImg(textPng);
+        QCOMPARE(tImg.width(), 640);
+        QCOMPARE(tImg.height(), 360);
+
+        // All 30 SVG stickers generate & first/last rasterize to non-empty PNGs
+        const auto stickers = sc.stickerPresetsVariant();
+        for (int i = 0; i < stickers.size(); ++i) {
+            const QString sid = stickers[i].toMap().value(QStringLiteral("id")).toString();
+            const QString svgPath = sc.generateStickerSvg(sid);
+            QVERIFY2(!svgPath.isEmpty() && QFile::exists(svgPath), qPrintable(sid));
+            if (i == 0 || i == 15 || i == 29) {
+                const QString pngPath = sc.rasterizeStickerPng(svgPath, 256, 256);
+                QVERIFY2(!pngPath.isEmpty() && QFile::exists(pngPath), qPrintable(sid));
+                QImage sImg(pngPath);
+                QCOMPARE(sImg.width(), 256);
+                QCOMPARE(sImg.height(), 256);
+            }
+        }
+
+        // All 10 shape masks + custom polygon render real alpha PNGs
+        const QStringList shapes = {
+            QStringLiteral("rect"), QStringLiteral("rounded_rect"), QStringLiteral("circle"),
+            QStringLiteral("ellipse"), QStringLiteral("triangle"), QStringLiteral("diamond"),
+            QStringLiteral("hexagon"), QStringLiteral("star"), QStringLiteral("heart"),
+            QStringLiteral("custom")
+        };
+        for (const QString& sh : shapes) {
+            ClipItem mc;
+            mc.maskShape = sh;
+            mc.maskWidth = 0.6;
+            mc.maskHeight = 0.6;
+            mc.maskCustomPoints = QStringLiteral("0.5,0.1;0.9,0.5;0.5,0.9;0.1,0.5");
+            const QString maskPath = dir.filePath(QStringLiteral("mask_%1.png").arg(sh));
+            QVERIFY(!SubtitleCodec::renderMaskAlphaPng(mc, 128, 128, maskPath).isEmpty());
+            QImage mImg(maskPath);
+            QVERIFY(!mImg.isNull());
+            // Center should be inside (bright), top-left corner outside (dark)
+            QVERIFY2(qRed(mImg.pixel(64, 64)) > 200, qPrintable(sh));
+            QVERIFY2(qRed(mImg.pixel(2, 2)) < 30, qPrintable(sh));
+        }
+
+        // Advanced audio filters
+        const QStringList af = AudioEngine::buildFfmpegAudioFilters({
+            {QStringLiteral("volume"), 1.1},
+            {QStringLiteral("eqMid"), 3.0},
+            {QStringLiteral("eqMidFreq"), 1500.0},
+            {QStringLiteral("highPassHz"), 90.0},
+            {QStringLiteral("lowPassHz"), 12000.0},
+            {QStringLiteral("voiceEnhance"), 0.5},
+            {QStringLiteral("pitchSemitones"), 2.0},
+            {QStringLiteral("monoDownmix"), true},
+            {QStringLiteral("limiterEnabled"), true}
+        }, 1.0, 5.0);
+        const QString joined = af.join(QLatin1Char(','));
+        QVERIFY(joined.contains(QStringLiteral("highpass=")));
+        QVERIFY(joined.contains(QStringLiteral("lowpass=")));
+        QVERIFY(joined.contains(QStringLiteral("equalizer=f=1500")));
+        QVERIFY(joined.contains(QStringLiteral("alimiter=")));
+        QVERIFY(joined.contains(QStringLiteral("asetrate=")));
+    }
+
+    void testUpgradeProject20TracksAndAgentBridge() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        // URL path normalization
+        const QString norm = ProjectModel::normalizeLocalPath(QStringLiteral("file:///C:/Users/Test%20User/demo.orsp"));
+        QVERIFY(norm.contains(QStringLiteral("Test User/demo.orsp")));
+        QVERIFY(!norm.startsWith(QStringLiteral("file:")));
+
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("upg.db"))));
+        CommandStack cs;
+        TimelineModel tl(&cs);
+        ProjectModel proj(&cs, &tl, &db);
+        QVERIFY(proj.createProject({{QStringLiteral("name"), QStringLiteral("Track20Test")}, {QStringLiteral("location"), dir.path()}}));
+
+        // Add tracks up to hard cap of 20
+        while (tl.trackCount() < TimelineModel::kMaxTracks) {
+            QVERIFY(!tl.addTrack(QStringLiteral("video")).isEmpty());
+        }
+        QCOMPARE(tl.trackCount(), 20);
+        QVERIFY(tl.addTrack(QStringLiteral("video")).isEmpty()); // 21st rejected
+
+        // Remove 1 track so addTrackRelative succeeds
+        const QString removable = tl.rawTracks().first().id;
+        QVERIFY(tl.removeTrack(removable));
+        const QString mainV = tl.firstTrackIdByKind(QStringLiteral("video"));
+        const QString aboveId = tl.addTrackRelative(mainV, QStringLiteral("text"), true, QStringLiteral("Overlay Title"));
+        QVERIFY(!aboveId.isEmpty());
+        QVERIFY(tl.renameTrack(aboveId, QStringLiteral("Hero Titles")));
+        QCOMPARE(tl.trackCount(), 20);
+
+        // Effect select, copy/paste, fx: keyframe evaluation
+        const QString c1 = tl.addClip(mainV, {{QStringLiteral("name"), QStringLiteral("A")}, {QStringLiteral("kind"), QStringLiteral("video")}, {QStringLiteral("startTicks"), 0LL}, {QStringLiteral("durationTicks"), 120000LL}});
+        const QString c2 = tl.addClip(mainV, {{QStringLiteral("name"), QStringLiteral("B")}, {QStringLiteral("kind"), QStringLiteral("video")}, {QStringLiteral("startTicks"), 120000LL}, {QStringLiteral("durationTicks"), 120000LL}});
+        QVERIFY(tl.addEffectToClip(c1, EffectRegistry::defaultEffectInstance(QStringLiteral("glow")).toVariantMap()));
+        const auto fxList = tl.findClip(c1).value(QStringLiteral("effects")).toList();
+        const QString fxInstId = fxList.first().toMap().value(QStringLiteral("instanceId")).toString();
+        tl.selectEffectOnClip(c1, fxInstId);
+        QCOMPARE(tl.selectedEffectInstanceId(), fxInstId);
+        const QString fxKeyProp = QStringLiteral("fx:%1:intensity").arg(fxInstId);
+        QVERIFY(!tl.addOrUpdateKeyframe(c1, fxKeyProp, 0LL, 0.2, QStringLiteral("linear")).isEmpty());
+        QVERIFY(!tl.addOrUpdateKeyframe(c1, fxKeyProp, 60000LL, 0.8, QStringLiteral("linear")).isEmpty());
+        QVERIFY(std::abs(tl.evaluatePropertyAt(c1, fxKeyProp, 30000LL) - 0.5) < 0.02);
+
+        tl.selectClip(c1, false);
+        QCOMPARE(tl.copySelectedClipEffects(), 1);
+        tl.selectClip(c2, false);
+        QCOMPARE(tl.pasteEffectsToSelectedClip(), 1);
+        QCOMPARE(tl.findClip(c2).value(QStringLiteral("effects")).toList().size(), 1);
+
+        // Transition move / resize / replace / toggle / remove
+        const QString trId = tl.addTransitionAtSelectedCut(QStringLiteral("cross_dissolve"), QStringLiteral("Cross Dissolve"), 0.8);
+        QVERIFY(!trId.isEmpty());
+        QVERIFY(tl.replaceTransition(trId, QStringLiteral("iris_circle"), QStringLiteral("Iris Circle")));
+        QCOMPARE(tl.selectedTransitionVariant().value(QStringLiteral("type")).toString(), QStringLiteral("iris_circle"));
+        QVERIFY(tl.toggleTransitionEnabled(trId));
+        QCOMPARE(tl.selectedTransitionVariant().value(QStringLiteral("enabled")).toBool(), false);
+        QVERIFY(tl.resizeTransition(trId, 100000LL, 72000LL));
+        QVERIFY(tl.removeTransition(trId));
+
+        // Loopback Agent HTTP/JSON bridge auth & execution
+        EffectRegistry fxReg;
+        AiAnalyzer ai(&tl, QString());
+        AppControlApi api(&cs, &proj, &tl, nullptr, nullptr, &fxReg, &ai);
+        AgentTerminalManager term;
+        term.attachControlApi(&api);
+        QVERIFY(term.bridgeRunning());
+        const quint16 port = static_cast<quint16>(QUrl(term.bridgeUrl()).port());
+
+        auto httpReq = [&](const QByteArray& raw) -> QByteArray {
+            QTcpSocket sock;
+            QByteArray resp;
+            bool done = false;
+            QObject::connect(&sock, &QTcpSocket::connected, &sock, [&]() {
+                sock.write(raw);
+                sock.flush();
+            });
+            QObject::connect(&sock, &QTcpSocket::readyRead, &sock, [&]() {
+                resp.append(sock.readAll());
+            });
+            QObject::connect(&sock, &QTcpSocket::disconnected, &sock, [&]() {
+                done = true;
+            });
+            sock.connectToHost(QHostAddress::LocalHost, port);
+            QElapsedTimer timer;
+            timer.start();
+            while (!done && timer.elapsed() < 3000) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
+            }
+            return resp;
+        };
+
+        // Missing token -> 401
+        const QByteArray unauth = httpReq("GET /state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+        QVERIFY(unauth.contains("401 Unauthorized"));
+
+        // Valid token -> 200 GET /state
+        const QByteArray authedState = httpReq(
+            QStringLiteral("GET /state HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %1\r\n\r\n")
+                .arg(term.bridgeToken()).toUtf8());
+        QVERIFY(authedState.contains("200 OK"));
+        QVERIFY(authedState.contains("Track20Test"));
+
+        // Valid token -> POST /execute add_marker
+        const QByteArray body = R"({"action":"add_marker","args":{"label":"BridgeBeat"}})";
+        const QByteArray execResp = httpReq(
+            QStringLiteral("POST /execute HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %1\r\nContent-Length: %2\r\n\r\n")
+                .arg(term.bridgeToken()).arg(body.size()).toUtf8() + body);
+        QVERIFY(execResp.contains("200 OK"));
+        QVERIFY(execResp.contains("\"ok\":true"));
+
+        // Destructive blocked by default
+        const QByteArray delBody = R"({"action":"delete_clip"})";
+        const QByteArray delBlocked = httpReq(
+            QStringLiteral("POST /execute HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer %1\r\nContent-Length: %2\r\n\r\n")
+                .arg(term.bridgeToken()).arg(delBody.size()).toUtf8() + delBody);
+        QVERIFY(delBlocked.contains("requiresConfirmation"));
+
+        term.stopBridge();
+        db.close();
+    }
+
+    void testUpgradeParityExportWithStickerMaskAndXfade() {
+        const QString sampleDir = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media");
+        HardwareInfo hw;
+        hw.probe();
+        if (hw.ffmpegPath().isEmpty() || hw.ffprobePath().isEmpty() || !QDir(sampleDir).exists()) {
+            QSKIP("FFmpeg or sample-media not available");
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("par.db"))));
+        CommandStack cs;
+        TimelineModel tl(&cs);
+        ProjectModel proj(&cs, &tl, &db);
+        proj.createProject({{QStringLiteral("name"), QStringLiteral("ParityExport")}, {QStringLiteral("location"), dir.path()}});
+        MediaManager mm(&proj, &tl, &db, hw.ffmpegPath(), hw.ffprobePath());
+        QCOMPARE(mm.importFiles({
+            sampleDir + QStringLiteral("/video-1.mp4"),
+            sampleDir + QStringLiteral("/images-1.jpg")
+        }), 2);
+        mm.waitForIdle(30000);
+
+        const QString vId = proj.findMediaByPath(sampleDir + QStringLiteral("/video-1.mp4")).value(QStringLiteral("id")).toString();
+        const QString iId = proj.findMediaByPath(sampleDir + QStringLiteral("/images-1.jpg")).value(QStringLiteral("id")).toString();
+        const QString vTrk = tl.firstTrackIdByKind(QStringLiteral("video"));
+        mm.addMediaToTimeline(vId, 0LL, vTrk);
+        const QString vc1 = tl.selectedClipId();
+        tl.trimClipRight(vc1, 120000LL); // 2.0s
+        mm.addMediaToTimeline(vId, 120000LL, vTrk);
+        const QString vc2 = tl.selectedClipId();
+        tl.trimClipRight(vc2, 120000LL); // 2.0s
+        tl.selectClip(vc1, false);
+        tl.addTransitionAtSelectedCut(QStringLiteral("wipe_left"), QStringLiteral("Wipe Left"), 0.5);
+
+        // Masked image overlay
+        mm.addMediaToTimeline(iId, 0LL, tl.firstTrackIdByKind(QStringLiteral("image")));
+        const QString ic = tl.selectedClipId();
+        tl.trimClipRight(ic, 150000LL);
+        tl.updateClipProperty(ic, QStringLiteral("scale"), 0.45);
+        tl.updateClipProperty(ic, QStringLiteral("maskShape"), QStringLiteral("star"));
+        tl.updateClipProperty(ic, QStringLiteral("borderWidth"), 3.0);
+
+        // Colorful animated SVG sticker overlay
+        SubtitleCodec sc;
+        const QString sid = sc.stickerPresetsVariant().first().toMap().value(QStringLiteral("id")).toString();
+        const QString svgPath = sc.generateStickerSvg(sid);
+        QVERIFY(!svgPath.isEmpty());
+        tl.addClip(tl.firstTrackIdByKind(QStringLiteral("image")), {
+            {QStringLiteral("name"), QStringLiteral("StickerQA")},
+            {QStringLiteral("kind"), QStringLiteral("image")},
+            {QStringLiteral("sourcePath"), svgPath},
+            {QStringLiteral("stickerId"), sid},
+            {QStringLiteral("startTicks"), 30000LL},
+            {QStringLiteral("durationTicks"), 120000LL}
+        });
+
+        // Styled text template overlay
+        tl.addClip(tl.firstTrackIdByKind(QStringLiteral("text")), {
+            {QStringLiteral("name"), QStringLiteral("Parity Title")},
+            {QStringLiteral("kind"), QStringLiteral("text")},
+            {QStringLiteral("textContent"), QStringLiteral("PARITY QA 2026")},
+            {QStringLiteral("textGradientEnabled"), true},
+            {QStringLiteral("textFontSize"), 52},
+            {QStringLiteral("startTicks"), 0LL},
+            {QStringLiteral("durationTicks"), 180000LL}
+        });
+
+        ExportEngine exp(&tl, &proj, hw.ffmpegPath(), hw.ffprobePath());
+        ExportJobSpec job;
+        job.id = QStringLiteral("parity");
+        job.outputPath = dir.filePath(QStringLiteral("parity_qa.mp4"));
+        job.container = QStringLiteral("mp4");
+        job.videoEncoder = QStringLiteral("libx264");
+        job.audioCodec = QStringLiteral("aac");
+        job.width = 640;
+        job.height = 360;
+        job.fpsNum = 30;
+        job.crf = 23;
+        QVariantMap probe;
+        QString err;
+        const bool ok = exp.exportSyncAndVerify(job, &probe, &err);
+        if (!ok) qWarning() << "Parity export failed:" << err;
+        QVERIFY2(ok, qPrintable(err));
+        QVERIFY(probe.value(QStringLiteral("hasVideo")).toBool());
+        QCOMPARE(probe.value(QStringLiteral("width")).toInt(), 640);
+        QCOMPARE(probe.value(QStringLiteral("height")).toInt(), 360);
+        QVERIFY(probe.value(QStringLiteral("durationSec")).toDouble() >= 3.0);
+
+        // Save persistent QA artifact frame grab in scratch for visual inspection
+        const QString outDir = QStringLiteral("C:/Users/hayde/.gemini/antigravity-cli/brain/861bd113-a9af-4311-ad50-5c9ce251875d/scratch");
+        QDir().mkpath(outDir);
+        QFile::copy(job.outputPath, outDir + QStringLiteral("/parity_qa.mp4"));
+        QProcess grab;
+        grab.start(hw.ffmpegPath(), {
+            QStringLiteral("-y"), QStringLiteral("-ss"), QStringLiteral("1.1"),
+            QStringLiteral("-i"), job.outputPath,
+            QStringLiteral("-frames:v"), QStringLiteral("1"),
+            outDir + QStringLiteral("/parity_frame_1_1s.png")
+        });
+        grab.waitForFinished(10000);
+        QProcess grab2;
+        grab2.start(hw.ffmpegPath(), {
+            QStringLiteral("-y"), QStringLiteral("-ss"), QStringLiteral("1.9"),
+            QStringLiteral("-i"), job.outputPath,
+            QStringLiteral("-frames:v"), QStringLiteral("1"),
+            outDir + QStringLiteral("/parity_frame_transition.png")
+        });
+        grab2.waitForFinished(10000);
+        db.close();
+    }
+
+    void testRecoveryAndRelink() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        qputenv("ORSTUDIO_TEST_DATA_DIR", dir.path().toUtf8());
+
+        StorageDb db;
+        QVERIFY(db.open(dir.filePath(QStringLiteral("rec.db"))));
+        CommandStack stack;
+        TimelineModel tl(&stack);
+        ProjectModel proj(&stack, &tl, &db);
+        HardwareInfo hw;
+        hw.probe();
+
+        QVERIFY(proj.createProject({
+            {QStringLiteral("name"), QStringLiteral("RecoveryQA")},
+            {QStringLiteral("location"), dir.path()},
+            {QStringLiteral("width"), 1280},
+            {QStringLiteral("height"), 720}
+        }));
+        const QString savedPath = proj.projectPath();
+        const QString vTrk = tl.firstTrackIdByKind(QStringLiteral("video"));
+        const QString c1 = tl.addClip(vTrk, {
+            {QStringLiteral("name"), QStringLiteral("OriginalClip")},
+            {QStringLiteral("kind"), QStringLiteral("video")},
+            {QStringLiteral("startTicks"), 0LL},
+            {QStringLiteral("durationTicks"), 180000LL}
+        });
+        QVERIFY(!c1.isEmpty());
+        QVERIFY(stack.isDirty());
+
+        // Exit preservation writes atomic autosave & recovery entry
+        proj.preserveRecoveryOnExit();
+        const QVariantList recList = proj.recoveryEntriesVariant();
+        QCOMPARE(recList.size(), 1);
+        const QString recId = recList.first().toMap().value(QStringLiteral("projectId")).toString();
+        QVERIFY(!recId.isEmpty());
+
+        // Recover into a fresh ProjectModel instance (without overwriting savedPath)
+        CommandStack stack2;
+        TimelineModel tl2(&stack2);
+        ProjectModel proj2(&stack2, &tl2, &db);
+        MediaManager mm2(&proj2, &tl2, &db, hw.ffmpegPath(), hw.ffprobePath());
+        QVERIFY(proj2.recoverProject(recId));
+        QCOMPARE(proj2.projectName(), QStringLiteral("RecoveryQA"));
+        QCOMPARE(proj2.projectPath(), savedPath);
+        QVERIFY(stack2.isDirty());
+        bool foundClip = false;
+        for (const auto& t : tl2.rawTracks()) {
+            for (const auto& c : t.clips) {
+                if (c.name == QStringLiteral("OriginalClip")) foundClip = true;
+            }
+        }
+        QVERIFY(foundClip);
+
+        // Save clears recovery entry and writes .bak backup
+        QVERIFY(proj2.saveProject());
+        QVERIFY(QFile::exists(savedPath + QStringLiteral(".bak")));
+        QVERIFY(!stack2.isDirty());
+        QVERIFY(proj2.recoveryEntriesVariant().isEmpty());
+
+        // Autosave + discardRecovery cleanup
+        QVERIFY(proj2.saveAutosave());
+        QCOMPARE(proj2.recoveryEntriesVariant().size(), 1);
+        proj2.discardRecovery(recId);
+        QVERIFY(proj2.recoveryEntriesVariant().isEmpty());
+
+        // Missing media relink updates both ProjectModel and TimelineModel clip sourcePath
+        const QString sampleImg = QStringLiteral(ORSTUDIO_SOURCE_DIR) + QStringLiteral("/sample-media/images-1.jpg");
+        if (QFile::exists(sampleImg)) {
+            const QString mid = QStringLiteral("m_missing_1");
+            proj2.addMediaItem({
+                {QStringLiteral("id"), mid},
+                {QStringLiteral("name"), QStringLiteral("missing.jpg")},
+                {QStringLiteral("filePath"), dir.filePath(QStringLiteral("gone.jpg"))},
+                {QStringLiteral("mediaType"), QStringLiteral("image")},
+                {QStringLiteral("missing"), true}
+            });
+            const QString imgTrk = tl2.firstTrackIdByKind(QStringLiteral("image"));
+            tl2.addClip(imgTrk, {
+                {QStringLiteral("mediaId"), mid},
+                {QStringLiteral("name"), QStringLiteral("missing.jpg")},
+                {QStringLiteral("kind"), QStringLiteral("image")},
+                {QStringLiteral("sourcePath"), dir.filePath(QStringLiteral("gone.jpg"))},
+                {QStringLiteral("startTicks"), 0LL},
+                {QStringLiteral("durationTicks"), 120000LL}
+            });
+            QVERIFY(mm2.relinkMedia(mid, sampleImg));
+            const QVariantMap relinked = proj2.findMediaItem(mid);
+            QCOMPARE(relinked.value(QStringLiteral("missing")).toBool(), false);
+            QCOMPARE(relinked.value(QStringLiteral("filePath")).toString(), QDir::fromNativeSeparators(QFileInfo(sampleImg).absoluteFilePath()));
+            bool clipUpdated = false;
+            for (const auto& t : tl2.rawTracks()) {
+                for (const auto& c : t.clips) {
+                    if (c.mediaId == mid && c.sourcePath == relinked.value(QStringLiteral("filePath")).toString()) {
+                        clipUpdated = true;
+                    }
+                }
+            }
+            QVERIFY(clipUpdated);
+        }
+
+        // Clean close resets state safely
+        proj2.closeProject();
+        QVERIFY(!proj2.hasProject());
+        db.close();
+    }
 };
 
-QTEST_GUILESS_MAIN(FoundationTests)
+QTEST_MAIN(FoundationTests)
 #include "FoundationTests.moc"

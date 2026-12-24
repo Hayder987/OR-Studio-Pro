@@ -23,8 +23,14 @@ class TimelineModel : public QObject {
     Q_PROPERTY(QString selectedClipId READ selectedClipId WRITE setSelectedClipId NOTIFY selectionChanged)
     Q_PROPERTY(QStringList selectedClipIds READ selectedClipIds NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedTrackId READ selectedTrackId WRITE setSelectedTrackId NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedTransitionId READ selectedTransitionId WRITE setSelectedTransitionId NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantMap selectedTransition READ selectedTransitionVariant NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedEffectInstanceId READ selectedEffectInstanceId WRITE setSelectedEffectInstanceId NOTIFY selectionChanged)
+    Q_PROPERTY(QVariantMap selectedEffectInstance READ selectedEffectInstanceVariant NOTIFY selectionChanged)
     Q_PROPERTY(QVariantMap selectedClip READ selectedClipVariant NOTIFY selectionChanged)
     Q_PROPERTY(QString selectedClipTrackName READ selectedClipTrackName NOTIFY selectionChanged)
+    Q_PROPERTY(int maxTracks READ maxTracks CONSTANT)
+    Q_PROPERTY(bool hasCopiedEffects READ hasCopiedEffects NOTIFY selectionChanged)
     Q_PROPERTY(double pixelsPerSecond READ pixelsPerSecond WRITE setPixelsPerSecond NOTIFY viewChanged)
     Q_PROPERTY(bool snappingEnabled READ snappingEnabled WRITE setSnappingEnabled NOTIFY viewChanged)
     Q_PROPERTY(bool rippleEnabled READ rippleEnabled WRITE setRippleEnabled NOTIFY viewChanged)
@@ -60,6 +66,8 @@ public:
     void setInPointTicks(qlonglong ticks);
     qlonglong outPointTicks() const { return static_cast<qlonglong>(m_outPointTicks); }
     void setOutPointTicks(qlonglong ticks);
+    static constexpr int kMaxTracks = 20;
+    int maxTracks() const { return kMaxTracks; }
     int trackCount() const { return m_tracks.size(); }
 
     QString selectedClipId() const { return m_selectedClipId; }
@@ -67,9 +75,16 @@ public:
     QStringList selectedClipIds() const { return m_selectedClipIds; }
     QString selectedTrackId() const { return m_selectedTrackId; }
     void setSelectedTrackId(const QString& id);
+    QString selectedTransitionId() const { return m_selectedTransitionId; }
+    void setSelectedTransitionId(const QString& id);
+    QVariantMap selectedTransitionVariant() const;
+    QString selectedEffectInstanceId() const { return m_selectedEffectInstanceId; }
+    void setSelectedEffectInstanceId(const QString& id);
+    QVariantMap selectedEffectInstanceVariant() const;
     QVariantMap selectedClipVariant() const;
     QString selectedClipTrackName() const;
     bool hasCopiedKeyframes() const { return !m_copiedKeyframes.isEmpty(); }
+    bool hasCopiedEffects() const { return !m_copiedEffects.isEmpty(); }
 
     double pixelsPerSecond() const { return m_pixelsPerSecond; }
     void setPixelsPerSecond(double pps);
@@ -93,8 +108,14 @@ public:
     QString playheadShort() const;
     QString durationShort() const;
 
-    // Track operations
+    // Track operations (max 20 tracks)
     Q_INVOKABLE QString addTrack(const QString& kindStr, const QString& name = QString());
+    Q_INVOKABLE QString addTrackRelative(const QString& anchorTrackId, const QString& kindStr,
+                                         bool above, const QString& name = QString());
+    Q_INVOKABLE bool renameTrack(const QString& trackId, const QString& newName);
+    Q_INVOKABLE QString findOrCreateCompatibleTrack(const QString& clipKind, qlonglong startTicks,
+                                                    qlonglong durationTicks,
+                                                    const QString& preferredTrackId = QString());
     Q_INVOKABLE bool removeTrack(const QString& trackId);
     Q_INVOKABLE void toggleTrackLocked(const QString& trackId);
     Q_INVOKABLE void toggleTrackVisible(const QString& trackId);
@@ -124,6 +145,8 @@ public:
     Q_INVOKABLE bool splitClipAtTicks(const QString& clipId, qlonglong splitTicks);
     Q_INVOKABLE bool deleteSelectedClip(bool ripple = false);
     Q_INVOKABLE QStringList duplicateSelectedClips();
+    Q_INVOKABLE bool replaceClipMedia(const QString& clipId, const QVariantMap& mediaItem);
+    Q_INVOKABLE QString addStyledTextAtPlayhead(const QString& title, const QVariantMap& tmpl = QVariantMap{});
     Q_INVOKABLE bool updateClipProperty(const QString& clipId, const QString& key, const QVariant& value);
 
     // Effects stack & color reset
@@ -133,6 +156,9 @@ public:
     Q_INVOKABLE bool moveEffectInStack(const QString& clipId, const QString& instanceId, int delta);
     Q_INVOKABLE bool updateEffectParam(const QString& clipId, const QString& instanceId,
                                        const QString& paramKey, double value);
+    Q_INVOKABLE void selectEffectOnClip(const QString& clipId, const QString& instanceId);
+    Q_INVOKABLE int copySelectedClipEffects();
+    Q_INVOKABLE int pasteEffectsToSelectedClip();
     Q_INVOKABLE bool resetClipEffects(const QString& clipId);
     Q_INVOKABLE bool resetClipColor(const QString& clipId);
 
@@ -152,10 +178,16 @@ public:
     Q_INVOKABLE void clearInOutRange();
 
     // Transitions
-    Q_INVOKABLE QString addTransitionAtSelectedCut(const QString& type = QStringLiteral("dissolve"),
+    Q_INVOKABLE QString addTransitionAtSelectedCut(const QString& type = QStringLiteral("cross_dissolve"),
                                                    const QString& label = QStringLiteral("Cross Dissolve"),
                                                    double durationSec = 1.0);
     Q_INVOKABLE QString addDissolveAtSelectedCut();
+    Q_INVOKABLE bool moveTransition(const QString& transitionId, qlonglong newStartTicks);
+    Q_INVOKABLE bool resizeTransition(const QString& transitionId, qlonglong newStartTicks, qlonglong newDurationTicks);
+    Q_INVOKABLE bool replaceTransition(const QString& transitionId, const QString& newType, const QString& newLabel);
+    Q_INVOKABLE bool updateTransitionProperty(const QString& transitionId, const QString& key, const QVariant& value);
+    Q_INVOKABLE bool toggleTransitionEnabled(const QString& transitionId);
+    Q_INVOKABLE bool removeTransition(const QString& transitionId);
 
     // Keyframe engine
     Q_INVOKABLE QString addOrUpdateKeyframe(const QString& clipId, const QString& property,
@@ -207,6 +239,8 @@ private:
     QString m_selectedClipId;
     QStringList m_selectedClipIds;
     QString m_selectedTrackId;
+    QString m_selectedTransitionId;
+    QString m_selectedEffectInstanceId;
     double m_pixelsPerSecond = 110.0;
     bool m_snappingEnabled = true;
     bool m_rippleEnabled = false;
@@ -216,6 +250,7 @@ private:
     int m_fpsNum = 30;
     int m_fpsDen = 1;
     QList<KeyframeItem> m_copiedKeyframes;
+    QJsonArray m_copiedEffects;
 };
 
 } // namespace orstudio

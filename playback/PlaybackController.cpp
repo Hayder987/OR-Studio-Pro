@@ -3,6 +3,7 @@
 #include "core/Logger.h"
 #include "core/RationalTime.h"
 #include "effects/EffectRegistry.h"
+#include "motion/SubtitleCodec.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -278,6 +279,7 @@ void PlaybackController::refreshLayers() {
 
             if (t.kind == TrackKind::Text || t.kind == TrackKind::Subtitle) {
                 QVariantMap layer = c.toVariantMap();
+                layer.insert(QStringLiteral("clipTimeSec"), relSec);
                 layer.insert(QStringLiteral("evalOpacity"), m_timeline->evaluatePropertyAt(c.id, QStringLiteral("opacity"), ph));
                 nextTexts.append(layer);
             } else if (t.kind == TrackKind::Audio) {
@@ -289,6 +291,7 @@ void PlaybackController::refreshLayers() {
             } else {
                 QVariantMap layer = c.toVariantMap();
                 layer.insert(QStringLiteral("playbackPath"), resolvePlaybackSource(c));
+                layer.insert(QStringLiteral("clipTimeSec"), relSec);
                 layer.insert(QStringLiteral("sourceSec"), srcSec);
                 layer.insert(QStringLiteral("sourcePositionMs"), static_cast<qlonglong>(std::llround(srcSec * 1000.0)));
                 layer.insert(QStringLiteral("evalOpacity"), m_timeline->evaluatePropertyAt(c.id, QStringLiteral("opacity"), ph));
@@ -350,13 +353,16 @@ void PlaybackController::refreshLayers() {
     }
     for (const auto& tx : nextTexts) {
         const QVariantMap m = tx.toMap();
-        sigParts << QStringLiteral("T:%1:%2:%3:%4:%5:%6")
+        sigParts << QStringLiteral("T:%1:%2:%3:%4:%5:%6:%7:%8:%9")
                         .arg(m.value(QStringLiteral("id")).toString(),
                              m.value(QStringLiteral("textContent")).toString())
                         .arg(m.value(QStringLiteral("evalOpacity")).toDouble(), 0, 'f', 3)
                         .arg(m.value(QStringLiteral("textColor")).toString())
                         .arg(m.value(QStringLiteral("textFontSize")).toInt())
-                        .arg(m.value(QStringLiteral("textVertical")).toBool() ? 1 : 0);
+                        .arg(m.value(QStringLiteral("textVertical")).toBool() ? 1 : 0)
+                        .arg(m.value(QStringLiteral("textAnimationIn")).toString())
+                        .arg(m.value(QStringLiteral("textBgOpacity")).toDouble(), 0, 'f', 2)
+                        .arg(m.value(QStringLiteral("clipTimeSec")).toDouble(), 0, 'f', 2);
     }
     for (const auto& au : nextAudios) {
         const QVariantMap m = au.toMap();
@@ -390,6 +396,28 @@ void PlaybackController::refreshLayers() {
     }
 }
 
+QString PlaybackController::maskOverlayPathForClip(const QVariantMap& clipParams) {
+    const QString shape = clipParams.value(QStringLiteral("maskShape"), QStringLiteral("none")).toString();
+    if (shape == QStringLiteral("none") || shape.isEmpty()) return {};
+    const QString cid = clipParams.value(QStringLiteral("id")).toString();
+    const QString key = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11")
+                            .arg(cid, shape)
+                            .arg(clipParams.value(QStringLiteral("maskWidth"), 0.72).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskHeight"), 0.72).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskX"), 0.0).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskY"), 0.0).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskRotation"), 0.0).toDouble(), 0, 'f', 1)
+                            .arg(clipParams.value(QStringLiteral("maskFeather"), 0.0).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskCornerRadius"), 0.12).toDouble(), 0, 'f', 3)
+                            .arg(clipParams.value(QStringLiteral("maskInverted"), false).toBool() ? 1 : 0)
+                            .arg(clipParams.value(QStringLiteral("maskOpacity"), 1.0).toDouble(), 0, 'f', 2);
+    const QString hash = QString::fromLatin1(QCryptographicHash::hash(key.toUtf8(), QCryptographicHash::Sha1).toHex().left(14));
+    const QString outPath = MediaManager::cacheBaseDir() + QStringLiteral("/preview/mask_%1.png").arg(hash);
+    if (QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 0) return outPath;
+    ClipItem c = ClipItem::fromJson(QJsonObject::fromVariantMap(clipParams));
+    return SubtitleCodec::renderMaskAlphaPng(c, 320, 180, outPath);
+}
+
 QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, double sourceSec,
                                                    const QVariantMap& clipParams, int targetWidth) {
     if (sourcePath.isEmpty() || !QFileInfo::exists(sourcePath)) return {};
@@ -420,14 +448,16 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
     const QString lutPath = clipParams.value(QStringLiteral("lutPath")).toString();
 
     const QJsonArray fxArr = QJsonArray::fromVariantList(clipParams.value(QStringLiteral("effects")).toList());
-    const QStringList fxFilters = EffectRegistry::buildFfmpegVideoFilters(fxArr);
-    const QString fxJoined = fxFilters.join(QLatin1Char(','));
+    const QString fxJoined = EffectRegistry::buildFfmpegVideoFilterChain(fxArr, QStringLiteral("pv"));
 
-    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(sourcePath).arg(isImage ? 0.0 : sourceSec, 0, 'f', 2).arg(targetWidth);
+    // Frame-accurate timestamp key (exact millisecond precision rounded to timeline frame grid)
+    const double fps = m_timeline ? (static_cast<double>(std::max(1, m_timeline->fpsNum())) / std::max(1, m_timeline->fpsDen())) : 30.0;
+    const double frameAlignedSec = isImage ? 0.0 : (std::llround(std::max(0.0, sourceSec) * fps) / fps);
+    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(sourcePath).arg(frameAlignedSec, 0, 'f', 3).arg(targetWidth);
     const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
     const QString cachedRawPath = cacheDir + QStringLiteral("/raw_%1.jpg").arg(rawHash);
 
-    const QString keyRaw = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15|%16|%17|%18")
+    const QString keyRaw = QStringLiteral("%1|%2|%3|%4|%5|%6|%7|%8|%9|%10|%11|%12|%13|%14|%15|%16")
                                .arg(rawKeyRaw, lutPath, fxJoined)
                                .arg(exp, 0, 'f', 2).arg(con, 0, 'f', 2)
                                .arg(hi, 0, 'f', 2).arg(sh, 0, 'f', 2)
@@ -438,7 +468,7 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
                                .arg(gammaR + gammaG + gammaB, 0, 'f', 2)
                                .arg(gainR + gainG + gainB, 0, 'f', 2);
     const QString hash = QString::fromLatin1(QCryptographicHash::hash(keyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
-    const QString outPath = cacheDir + QStringLiteral("/prv_%1.png").arg(hash);
+    const QString outPath = cacheDir + QStringLiteral("/prv_%1.jpg").arg(hash);
     if (QFileInfo::exists(outPath) && QFileInfo(outPath).size() > 0) {
         return outPath;
     }
@@ -453,11 +483,11 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
         // Keep ungraded raw frame cached for instant Before/After split-screen comparison
         if (!QFileInfo::exists(cachedRawPath) || QFileInfo(cachedRawPath).size() == 0) {
             QStringList rawArgs = {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error")};
-            if (!isImage) rawArgs << QStringLiteral("-ss") << QString::number(std::max(0.0, sourceSec), 'f', 3);
+            if (!isImage) rawArgs << QStringLiteral("-ss") << QString::number(frameAlignedSec, 'f', 3);
             rawArgs << QStringLiteral("-i") << sourcePath
                     << QStringLiteral("-frames:v") << QStringLiteral("1")
-                    << QStringLiteral("-vf") << QStringLiteral("scale=%1:-2").arg(std::max(160, targetWidth))
-                    << QStringLiteral("-q:v") << QStringLiteral("3")
+                    << QStringLiteral("-vf") << QStringLiteral("scale=%1:-2:flags=fast_bilinear").arg(std::max(160, targetWidth))
+                    << QStringLiteral("-q:v") << QStringLiteral("4")
                     << cachedRawPath;
             QProcess rp;
             rp.start(m_ffmpegPath, rawArgs);
@@ -468,18 +498,18 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
             img.load(cachedRawPath);
         } else {
             const QString fxTmp = cacheDir + QStringLiteral("/fx_%1.jpg").arg(hash);
-            QString vf = QStringLiteral("scale=%1:-2").arg(std::max(160, targetWidth));
+            QString vf = QStringLiteral("scale=%1:-2:flags=fast_bilinear").arg(std::max(160, targetWidth));
             if (!fxJoined.isEmpty()) vf += QLatin1Char(',') + fxJoined;
             QStringList args = {QStringLiteral("-y"), QStringLiteral("-hide_banner"), QStringLiteral("-loglevel"), QStringLiteral("error")};
-            if (!isImage) args << QStringLiteral("-ss") << QString::number(std::max(0.0, sourceSec), 'f', 3);
+            if (!isImage) args << QStringLiteral("-ss") << QString::number(frameAlignedSec, 'f', 3);
             args << QStringLiteral("-i") << sourcePath
                  << QStringLiteral("-frames:v") << QStringLiteral("1")
                  << QStringLiteral("-vf") << vf
-                 << QStringLiteral("-q:v") << QStringLiteral("3")
+                 << QStringLiteral("-q:v") << QStringLiteral("4")
                  << fxTmp;
             QProcess proc;
             proc.start(m_ffmpegPath, args);
-            if (proc.waitForFinished(8000) && proc.exitCode() == 0 && QFileInfo::exists(fxTmp)) {
+            if (proc.waitForFinished(10000) && proc.exitCode() == 0 && QFileInfo::exists(fxTmp)) {
                 img.load(fxTmp);
                 QFile::remove(fxTmp);
             }
@@ -487,13 +517,16 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
     }
     if (img.isNull()) return {};
 
+    const bool needsGrade = std::abs(exp) > 1e-3f || std::abs(con - 1.0f) > 1e-3f ||
+                            std::abs(hi) > 1e-3f || std::abs(sh) > 1e-3f ||
+                            std::abs(sat - 1.0f) > 1e-3f || std::abs(temp) > 1e-3f;
     const bool needsExtended = std::abs(wht) > 1e-3f || std::abs(blk) > 1e-3f || std::abs(tint) > 1e-3f ||
                                std::abs(vib) > 1e-3f || std::abs(liftR) > 1e-3f || std::abs(liftG) > 1e-3f ||
                                std::abs(liftB) > 1e-3f || std::abs(gammaR) > 1e-3f || std::abs(gammaG) > 1e-3f ||
                                std::abs(gammaB) > 1e-3f || std::abs(gainR) > 1e-3f || std::abs(gainG) > 1e-3f ||
                                std::abs(gainB) > 1e-3f || !lutPath.isEmpty();
 
-    QImage finalImg;
+    QImage finalImg = img;
     bool usedGpu = false;
     if (needsExtended) {
         ExtendedColorParams ep;
@@ -505,34 +538,49 @@ QString PlaybackController::extractGradedFrameSync(const QString& sourcePath, do
         ep.gainR = gainR; ep.gainG = gainG; ep.gainB = gainB;
         CubeLut3D lut = lutPath.isEmpty() ? CubeLut3D{} : ColorEngine::parseCubeFile(lutPath);
         finalImg = ColorEngine::applyGradeAndLutCpu(img, ep, lut.isValid() ? &lut : nullptr);
-    } else {
+    } else if (needsGrade) {
         D3D11Backend::ColorAdjustParams params{exp, con, hi, sh, sat, temp, 1.0f};
         finalImg = m_render ? m_render->applyColorAdjust(img, params, false, &usedGpu)
                             : D3D11Backend::applyColorAdjustCpu(img, params);
     }
     m_lastGradeUsedGpu.storeRelease(usedGpu ? 1 : 0);
-    if (!finalImg.save(outPath, "PNG")) return {};
+    if (!finalImg.save(outPath, "JPG", 90)) return {};
     return outPath;
 }
 
 void PlaybackController::scheduleScrubFrame() {
     if (m_activeVideoClip.isEmpty() || m_activeVideoClip.value(QStringLiteral("kind")).toString() != QStringLiteral("video")) {
-        if (!m_scrubFramePath.isEmpty()) {
+        if (!m_scrubFramePath.isEmpty() || !m_rawFramePath.isEmpty()) {
             m_scrubFramePath.clear();
+            m_rawFramePath.clear();
             m_lastScrubKey.clear();
+            m_lastScrubClipId.clear();
             emit scrubFrameChanged();
         }
         return;
     }
 
+    const QString clipId = m_activeVideoClip.value(QStringLiteral("id")).toString();
+    // Clear previous clip's frame immediately on clip boundary so adjacent footage never leaks
+    if (clipId != m_lastScrubClipId) {
+        m_lastScrubClipId = clipId;
+        if (!m_scrubFramePath.isEmpty() || !m_rawFramePath.isEmpty()) {
+            m_scrubFramePath.clear();
+            m_rawFramePath.clear();
+            emit scrubFrameChanged();
+        }
+    }
+
     const QString srcPath = m_activeVideoClip.value(QStringLiteral("playbackPath")).toString();
-    const double srcSec = m_activeVideoClip.value(QStringLiteral("sourceSec")).toDouble();
-    const int targetW = std::max(240, static_cast<int>(std::llround(960.0 * m_previewScale)));
+    const double fps = m_timeline ? (static_cast<double>(std::max(1, m_timeline->fpsNum())) / std::max(1, m_timeline->fpsDen())) : 30.0;
+    const double srcSec = std::llround(std::max(0.0, m_activeVideoClip.value(QStringLiteral("sourceSec")).toDouble()) * fps) / fps;
+    const int targetW = (m_previewRes == QStringLiteral("1/4")) ? 320
+                        : ((m_previewRes == QStringLiteral("1/2")) ? 640 : 1280);
     const QJsonArray fxArr = QJsonArray::fromVariantList(m_activeVideoClip.value(QStringLiteral("effects")).toList());
-    const QString fxSig = EffectRegistry::buildFfmpegVideoFilters(fxArr).join(QLatin1Char(','));
-    const QString scrubKey = QStringLiteral("%1@%2w%3e%4c%5h%6sh%7wt%8bk%9s%10v%11t%12tn%13l%14g%15gn%16lut%17fx%18")
-                                 .arg(srcPath)
-                                 .arg(srcSec, 0, 'f', 1)
+    const QString fxSig = EffectRegistry::buildFfmpegVideoFilterChain(fxArr, QStringLiteral("pv"));
+    const QString scrubKey = QStringLiteral("%1|%2@%3w%4e%5c%6h%7sh%8wt%9bk%10s%11v%12t%13tn%14l%15g%16gn%17lut%18fx%19")
+                                 .arg(clipId, srcPath)
+                                 .arg(srcSec, 0, 'f', 3)
                                  .arg(targetW)
                                  .arg(m_activeVideoClip.value(QStringLiteral("evalExposure")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("evalContrast")).toDouble(), 0, 'f', 2)
@@ -548,7 +596,23 @@ void PlaybackController::scheduleScrubFrame() {
                                  .arg(m_activeVideoClip.value(QStringLiteral("gammaR")).toDouble() + m_activeVideoClip.value(QStringLiteral("gammaG")).toDouble() + m_activeVideoClip.value(QStringLiteral("gammaB")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("gainR")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainG")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainB")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("lutPath")).toString(), fxSig);
-    if (scrubKey == m_lastScrubKey) {
+
+    // Instant in-memory LRU cache hit
+    if (m_framePathCache.contains(scrubKey)) {
+        const QString cached = m_framePathCache.value(scrubKey);
+        if (QFileInfo::exists(cached)) {
+            m_lastScrubKey = scrubKey;
+            if (m_scrubFramePath != cached) {
+                m_scrubFramePath = cached;
+                m_rawFramePath = cached;
+                emit scrubFrameChanged();
+            }
+            return;
+        }
+        m_framePathCache.remove(scrubKey);
+    }
+
+    if (scrubKey == m_lastScrubKey && !m_scrubFramePath.isEmpty()) {
         return;
     }
     if (m_decodeInFlight.loadAcquire() > 0) {
@@ -557,8 +621,9 @@ void PlaybackController::scheduleScrubFrame() {
     }
     m_pendingScrub = false;
     m_lastScrubKey = scrubKey;
+    const int reqSeq = m_scrubRequestSeq.fetchAndAddOrdered(1) + 1;
 
-    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(srcPath).arg(srcSec, 0, 'f', 2).arg(targetW);
+    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(srcPath).arg(srcSec, 0, 'f', 3).arg(targetW);
     const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
     const QString rawPathExpected = MediaManager::cacheBaseDir() + QStringLiteral("/preview/raw_%1.jpg").arg(rawHash);
 
@@ -566,7 +631,7 @@ void PlaybackController::scheduleScrubFrame() {
     const bool wantScopes = m_scopesEnabled;
     QPointer<PlaybackController> self(this);
     m_decodeInFlight.storeRelease(1);
-    (void)QtConcurrent::run([self, srcPath, srcSec, clipCopy, targetW, rawPathExpected, wantScopes]() {
+    (void)QtConcurrent::run([self, reqSeq, scrubKey, srcPath, srcSec, clipCopy, targetW, rawPathExpected, wantScopes]() {
         if (!self || self->m_shuttingDown.loadAcquire()) return;
         const QString out = self->extractGradedFrameSync(srcPath, srcSec, clipCopy, targetW);
         QVariantMap scopes;
@@ -574,23 +639,34 @@ void PlaybackController::scheduleScrubFrame() {
             QImage img(out);
             if (!img.isNull()) scopes = ColorEngine::computeScopes(img);
         }
-        QMetaObject::invokeMethod(self.data(), [self, out, rawPathExpected, scopes, wantScopes]() {
+        QMetaObject::invokeMethod(self.data(), [self, reqSeq, scrubKey, out, rawPathExpected, scopes, wantScopes]() {
             if (!self) return;
             self->m_decodeInFlight.storeRelease(0);
-            bool changed = false;
-            if (!out.isEmpty() && self->m_scrubFramePath != out) {
-                self->m_scrubFramePath = out;
-                changed = true;
+            if (!out.isEmpty()) {
+                self->m_framePathCache.insert(scrubKey, out);
+                self->m_frameCacheOrder.enqueue(scrubKey);
+                while (self->m_frameCacheOrder.size() > 60) {
+                    const QString old = self->m_frameCacheOrder.dequeue();
+                    self->m_framePathCache.remove(old);
+                }
             }
-            const QString rawOut = QFileInfo::exists(rawPathExpected) ? rawPathExpected : out;
-            if (!rawOut.isEmpty() && self->m_rawFramePath != rawOut) {
-                self->m_rawFramePath = rawOut;
-                changed = true;
-            }
-            if (changed) emit self->scrubFrameChanged();
-            if (wantScopes && !scopes.isEmpty()) {
-                self->m_liveScopes = scopes;
-                emit self->scopesChanged();
+            // Latest-request wins so stale decodes never overwrite a newer playhead frame
+            if (reqSeq == self->m_scrubRequestSeq.loadAcquire() && !self->m_pendingScrub) {
+                bool changed = false;
+                if (!out.isEmpty() && self->m_scrubFramePath != out) {
+                    self->m_scrubFramePath = out;
+                    changed = true;
+                }
+                const QString rawOut = QFileInfo::exists(rawPathExpected) ? rawPathExpected : out;
+                if (!rawOut.isEmpty() && self->m_rawFramePath != rawOut) {
+                    self->m_rawFramePath = rawOut;
+                    changed = true;
+                }
+                if (changed) emit self->scrubFrameChanged();
+                if (wantScopes && !scopes.isEmpty()) {
+                    self->m_liveScopes = scopes;
+                    emit self->scopesChanged();
+                }
             }
             if (self->m_pendingScrub && !self->m_playing) {
                 self->m_pendingScrub = false;

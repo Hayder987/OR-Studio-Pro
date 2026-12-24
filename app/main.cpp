@@ -99,10 +99,26 @@ int main(int argc, char* argv[]) {
     orstudio::AppControlApi appControlApi(&commandStack, &projectModel, &timelineModel,
                                           &mediaManager, &playbackController, &effectRegistry, &aiAnalyzer);
     orstudio::AgentTerminalManager agentTerminal;
+    agentTerminal.attachControlApi(&appControlApi);
     orstudio::ExportEngine exportEngine(&timelineModel, &projectModel, hwInfo.ffmpegPath(), hwInfo.ffprobePath());
     projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec());
     QObject::connect(&settings, &orstudio::Settings::autosaveIntervalSecChanged, &projectModel,
                      [&settings, &projectModel]() { projectModel.setAutosaveIntervalSec(settings.autosaveIntervalSec()); });
+    QObject::connect(&projectModel, &orstudio::ProjectModel::projectChanged, &settings,
+                     [&settings, &projectModel, &agentTerminal]() {
+                         if (projectModel.hasProject() && !projectModel.projectPath().isEmpty()) {
+                             const QString projDir = QFileInfo(projectModel.projectPath()).absolutePath();
+                             settings.setLastProjectPath(projectModel.projectPath());
+                             settings.setLastProjectDir(projDir);
+                             agentTerminal.setWorkingDirectory(projDir);
+                             settings.sync();
+                         }
+                     });
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &projectModel,
+                     [&projectModel, &settings]() {
+                         projectModel.preserveRecoveryOnExit();
+                         settings.sync();
+                     });
 
     if (parser.isSet(importSampleOpt)) {
         const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
@@ -177,7 +193,7 @@ int main(int argc, char* argv[]) {
         const QString sampleDir = QDir::current().filePath(QStringLiteral("sample-media"));
         projectModel.loadSamplePreviewLayout(sampleDir);
     } else if (!parser.positionalArguments().isEmpty()) {
-        const QString candidate = parser.positionalArguments().first();
+        const QString candidate = orstudio::ProjectModel::normalizeLocalPath(parser.positionalArguments().first());
         if (candidate.endsWith(QStringLiteral(".orsp"), Qt::CaseInsensitive) && QFileInfo::exists(candidate)) {
             if (projectModel.openProject(candidate)) {
                 playbackController.refreshLayers();
@@ -187,6 +203,15 @@ int main(int argc, char* argv[]) {
                 orstudio::Logger::warn(QStringLiteral("app"),
                                        QStringLiteral("Failed to open CLI project '%1': %2")
                                            .arg(candidate, projectModel.lastError()));
+            }
+        }
+    } else if (!parser.isSet(smokeOpt) && !parser.isSet(shotOpt) && settings.restoreLastProject()) {
+        const QString lastPath = settings.lastProjectPath();
+        if (!lastPath.isEmpty() && QFileInfo::exists(lastPath)) {
+            if (projectModel.openProject(lastPath)) {
+                playbackController.refreshLayers();
+                orstudio::Logger::info(QStringLiteral("app"),
+                                       QStringLiteral("Restored last working project: %1").arg(lastPath));
             }
         }
     }

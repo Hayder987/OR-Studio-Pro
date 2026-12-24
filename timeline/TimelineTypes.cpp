@@ -61,6 +61,22 @@ double ClipItem::basePropertyValue(const QString& key) const {
     if (key == QStringLiteral("vibrance")) return vibrance;
     if (key == QStringLiteral("temperature")) return temperature;
     if (key == QStringLiteral("tint")) return tint;
+    if (key == QStringLiteral("maskWidth")) return maskWidth;
+    if (key == QStringLiteral("maskHeight")) return maskHeight;
+    if (key == QStringLiteral("maskX")) return maskX;
+    if (key == QStringLiteral("maskY")) return maskY;
+    if (key == QStringLiteral("maskOpacity")) return maskOpacity;
+    if (key.startsWith(QStringLiteral("fx:"))) {
+        const QStringList parts = key.split(QLatin1Char(':'));
+        if (parts.size() == 3) {
+            for (const auto& v : effects) {
+                const QJsonObject fx = v.toObject();
+                if (fx.value(QStringLiteral("instanceId")).toString() == parts[1]) {
+                    return fx.value(QStringLiteral("params")).toObject().value(parts[2]).toDouble(0.0);
+                }
+            }
+        }
+    }
     return 0.0;
 }
 
@@ -94,6 +110,14 @@ QJsonObject ClipItem::toJson() const {
     o.insert(QStringLiteral("eqLow"), eqLow);
     o.insert(QStringLiteral("eqMid"), eqMid);
     o.insert(QStringLiteral("eqHigh"), eqHigh);
+    o.insert(QStringLiteral("eqMidFreq"), eqMidFreq);
+    o.insert(QStringLiteral("highPassHz"), highPassHz);
+    o.insert(QStringLiteral("lowPassHz"), lowPassHz);
+    o.insert(QStringLiteral("voiceEnhance"), voiceEnhance);
+    o.insert(QStringLiteral("duckingAmount"), duckingAmount);
+    o.insert(QStringLiteral("pitchSemitones"), pitchSemitones);
+    o.insert(QStringLiteral("crossfadeSec"), crossfadeSec);
+    o.insert(QStringLiteral("monoDownmix"), monoDownmix);
     o.insert(QStringLiteral("compAmount"), compAmount);
     o.insert(QStringLiteral("gateAmount"), gateAmount);
     o.insert(QStringLiteral("denoiseAmount"), denoiseAmount);
@@ -129,6 +153,48 @@ QJsonObject ClipItem::toJson() const {
     o.insert(QStringLiteral("gainB"), gainB);
     if (!lutPath.isEmpty()) o.insert(QStringLiteral("lutPath"), lutPath);
     o.insert(QStringLiteral("blendMode"), blendMode);
+    o.insert(QStringLiteral("fitMode"), fitMode);
+    o.insert(QStringLiteral("cropLeft"), cropLeft);
+    o.insert(QStringLiteral("cropRight"), cropRight);
+    o.insert(QStringLiteral("cropTop"), cropTop);
+    o.insert(QStringLiteral("cropBottom"), cropBottom);
+    o.insert(QStringLiteral("borderWidth"), borderWidth);
+    o.insert(QStringLiteral("borderColor"), borderColor);
+    o.insert(QStringLiteral("shadowBlur"), shadowBlur);
+    o.insert(QStringLiteral("shadowColor"), shadowColor);
+    o.insert(QStringLiteral("anchorX"), anchorX);
+    o.insert(QStringLiteral("anchorY"), anchorY);
+    o.insert(QStringLiteral("maskShape"), maskShape);
+    o.insert(QStringLiteral("maskWidth"), maskWidth);
+    o.insert(QStringLiteral("maskHeight"), maskHeight);
+    o.insert(QStringLiteral("maskX"), maskX);
+    o.insert(QStringLiteral("maskY"), maskY);
+    o.insert(QStringLiteral("maskRotation"), maskRotation);
+    o.insert(QStringLiteral("maskFeather"), maskFeather);
+    o.insert(QStringLiteral("maskCornerRadius"), maskCornerRadius);
+    o.insert(QStringLiteral("maskOpacity"), maskOpacity);
+    o.insert(QStringLiteral("maskInverted"), maskInverted);
+    if (!maskCustomPoints.isEmpty()) o.insert(QStringLiteral("maskCustomPoints"), maskCustomPoints);
+    if (!stickerId.isEmpty()) o.insert(QStringLiteral("stickerId"), stickerId);
+    o.insert(QStringLiteral("stickerAnim"), stickerAnim);
+    if (!textTemplateId.isEmpty()) o.insert(QStringLiteral("textTemplateId"), textTemplateId);
+    o.insert(QStringLiteral("fontFamily"), fontFamily);
+    o.insert(QStringLiteral("textFontWeight"), textFontWeight);
+    o.insert(QStringLiteral("textAlign"), textAlign);
+    o.insert(QStringLiteral("textLetterSpacing"), textLetterSpacing);
+    o.insert(QStringLiteral("textLineHeight"), textLineHeight);
+    o.insert(QStringLiteral("textGradientEnabled"), textGradientEnabled);
+    o.insert(QStringLiteral("textGradientStart"), textGradientStart);
+    o.insert(QStringLiteral("textGradientEnd"), textGradientEnd);
+    o.insert(QStringLiteral("textShadowColor"), textShadowColor);
+    o.insert(QStringLiteral("textShadowBlur"), textShadowBlur);
+    o.insert(QStringLiteral("textBgColor"), textBgColor);
+    o.insert(QStringLiteral("textBgOpacity"), textBgOpacity);
+    o.insert(QStringLiteral("textAnchor"), textAnchor);
+    o.insert(QStringLiteral("textAnimationIn"), textAnimationIn);
+    o.insert(QStringLiteral("textAnimationOut"), textAnimationOut);
+    o.insert(QStringLiteral("textAnimDurationSec"), textAnimDurationSec);
+    o.insert(QStringLiteral("textAnimEasing"), textAnimEasing);
     o.insert(QStringLiteral("textColor"), textColor);
     o.insert(QStringLiteral("textStrokeColor"), textStrokeColor);
     o.insert(QStringLiteral("textStrokeWidth"), textStrokeWidth);
@@ -175,11 +241,19 @@ ClipItem ClipItem::fromJson(const QJsonObject& obj) {
     c.eqLow = obj.value(QStringLiteral("eqLow")).toDouble(0.0);
     c.eqMid = obj.value(QStringLiteral("eqMid")).toDouble(0.0);
     c.eqHigh = obj.value(QStringLiteral("eqHigh")).toDouble(0.0);
+    c.eqMidFreq = obj.value(QStringLiteral("eqMidFreq")).toDouble(1000.0);
+    c.highPassHz = obj.value(QStringLiteral("highPassHz")).toDouble(0.0);
+    c.lowPassHz = obj.value(QStringLiteral("lowPassHz")).toDouble(0.0);
+    c.voiceEnhance = obj.value(QStringLiteral("voiceEnhance")).toDouble(0.0);
+    c.duckingAmount = obj.value(QStringLiteral("duckingAmount")).toDouble(0.0);
+    c.pitchSemitones = obj.value(QStringLiteral("pitchSemitones")).toDouble(0.0);
+    c.crossfadeSec = obj.value(QStringLiteral("crossfadeSec")).toDouble(0.0);
+    c.monoDownmix = obj.value(QStringLiteral("monoDownmix")).toBool(false);
     c.compAmount = obj.value(QStringLiteral("compAmount")).toDouble(0.0);
     c.gateAmount = obj.value(QStringLiteral("gateAmount")).toDouble(0.0);
     c.denoiseAmount = obj.value(QStringLiteral("denoiseAmount")).toDouble(0.0);
     c.reverbAmount = obj.value(QStringLiteral("reverbAmount")).toDouble(0.0);
-    c.limiterEnabled = obj.value(QStringLiteral("limiterEnabled")).toBool(false);
+    c.limiterEnabled = obj.value(QStringLiteral("limiterEnabled")).toBool(true);
     c.normalizeEnabled = obj.value(QStringLiteral("normalizeEnabled")).toBool(false);
     c.textContent = obj.value(QStringLiteral("textContent")).toString();
     c.linkedClipId = obj.value(QStringLiteral("linkedClipId")).toString();
@@ -208,6 +282,48 @@ ClipItem ClipItem::fromJson(const QJsonObject& obj) {
     c.gainB = obj.value(QStringLiteral("gainB")).toDouble(0.0);
     c.lutPath = obj.value(QStringLiteral("lutPath")).toString();
     c.blendMode = obj.value(QStringLiteral("blendMode")).toString(QStringLiteral("normal"));
+    c.fitMode = obj.value(QStringLiteral("fitMode")).toString(QStringLiteral("fit"));
+    c.cropLeft = obj.value(QStringLiteral("cropLeft")).toDouble(0.0);
+    c.cropRight = obj.value(QStringLiteral("cropRight")).toDouble(0.0);
+    c.cropTop = obj.value(QStringLiteral("cropTop")).toDouble(0.0);
+    c.cropBottom = obj.value(QStringLiteral("cropBottom")).toDouble(0.0);
+    c.borderWidth = obj.value(QStringLiteral("borderWidth")).toDouble(0.0);
+    c.borderColor = obj.value(QStringLiteral("borderColor")).toString(QStringLiteral("#FFFFFF"));
+    c.shadowBlur = obj.value(QStringLiteral("shadowBlur")).toDouble(0.0);
+    c.shadowColor = obj.value(QStringLiteral("shadowColor")).toString(QStringLiteral("#000000"));
+    c.anchorX = obj.value(QStringLiteral("anchorX")).toDouble(0.5);
+    c.anchorY = obj.value(QStringLiteral("anchorY")).toDouble(0.5);
+    c.maskShape = obj.value(QStringLiteral("maskShape")).toString(QStringLiteral("none"));
+    c.maskWidth = obj.value(QStringLiteral("maskWidth")).toDouble(0.72);
+    c.maskHeight = obj.value(QStringLiteral("maskHeight")).toDouble(0.72);
+    c.maskX = obj.value(QStringLiteral("maskX")).toDouble(0.0);
+    c.maskY = obj.value(QStringLiteral("maskY")).toDouble(0.0);
+    c.maskRotation = obj.value(QStringLiteral("maskRotation")).toDouble(0.0);
+    c.maskFeather = obj.value(QStringLiteral("maskFeather")).toDouble(0.0);
+    c.maskCornerRadius = obj.value(QStringLiteral("maskCornerRadius")).toDouble(0.12);
+    c.maskOpacity = obj.value(QStringLiteral("maskOpacity")).toDouble(1.0);
+    c.maskInverted = obj.value(QStringLiteral("maskInverted")).toBool(false);
+    c.maskCustomPoints = obj.value(QStringLiteral("maskCustomPoints")).toString();
+    c.stickerId = obj.value(QStringLiteral("stickerId")).toString();
+    c.stickerAnim = obj.value(QStringLiteral("stickerAnim")).toString(QStringLiteral("none"));
+    c.textTemplateId = obj.value(QStringLiteral("textTemplateId")).toString();
+    c.fontFamily = obj.value(QStringLiteral("fontFamily")).toString(QStringLiteral("Segoe UI"));
+    c.textFontWeight = obj.value(QStringLiteral("textFontWeight")).toInt(700);
+    c.textAlign = obj.value(QStringLiteral("textAlign")).toString(QStringLiteral("center"));
+    c.textLetterSpacing = obj.value(QStringLiteral("textLetterSpacing")).toDouble(0.0);
+    c.textLineHeight = obj.value(QStringLiteral("textLineHeight")).toDouble(1.15);
+    c.textGradientEnabled = obj.value(QStringLiteral("textGradientEnabled")).toBool(false);
+    c.textGradientStart = obj.value(QStringLiteral("textGradientStart")).toString(QStringLiteral("#FFFFFF"));
+    c.textGradientEnd = obj.value(QStringLiteral("textGradientEnd")).toString(QStringLiteral("#38BDF8"));
+    c.textShadowColor = obj.value(QStringLiteral("textShadowColor")).toString(QStringLiteral("#000000"));
+    c.textShadowBlur = obj.value(QStringLiteral("textShadowBlur")).toDouble(6.0);
+    c.textBgColor = obj.value(QStringLiteral("textBgColor")).toString(QStringLiteral("#000000"));
+    c.textBgOpacity = obj.value(QStringLiteral("textBgOpacity")).toDouble(0.0);
+    c.textAnchor = obj.value(QStringLiteral("textAnchor")).toString(QStringLiteral("bottom"));
+    c.textAnimationIn = obj.value(QStringLiteral("textAnimationIn")).toString(QStringLiteral("none"));
+    c.textAnimationOut = obj.value(QStringLiteral("textAnimationOut")).toString(QStringLiteral("none"));
+    c.textAnimDurationSec = obj.value(QStringLiteral("textAnimDurationSec")).toDouble(0.6);
+    c.textAnimEasing = obj.value(QStringLiteral("textAnimEasing")).toString(QStringLiteral("ease_out"));
     c.textColor = obj.value(QStringLiteral("textColor")).toString(QStringLiteral("#FFFFFF"));
     c.textStrokeColor = obj.value(QStringLiteral("textStrokeColor")).toString(QStringLiteral("#000000"));
     c.textStrokeWidth = obj.value(QStringLiteral("textStrokeWidth")).toDouble(2.0);
@@ -250,6 +366,14 @@ QVariantMap ClipItem::toVariantMap() const {
     m.insert(QStringLiteral("eqLow"), eqLow);
     m.insert(QStringLiteral("eqMid"), eqMid);
     m.insert(QStringLiteral("eqHigh"), eqHigh);
+    m.insert(QStringLiteral("eqMidFreq"), eqMidFreq);
+    m.insert(QStringLiteral("highPassHz"), highPassHz);
+    m.insert(QStringLiteral("lowPassHz"), lowPassHz);
+    m.insert(QStringLiteral("voiceEnhance"), voiceEnhance);
+    m.insert(QStringLiteral("duckingAmount"), duckingAmount);
+    m.insert(QStringLiteral("pitchSemitones"), pitchSemitones);
+    m.insert(QStringLiteral("crossfadeSec"), crossfadeSec);
+    m.insert(QStringLiteral("monoDownmix"), monoDownmix);
     m.insert(QStringLiteral("compAmount"), compAmount);
     m.insert(QStringLiteral("gateAmount"), gateAmount);
     m.insert(QStringLiteral("denoiseAmount"), denoiseAmount);
@@ -283,6 +407,48 @@ QVariantMap ClipItem::toVariantMap() const {
     m.insert(QStringLiteral("gainB"), gainB);
     m.insert(QStringLiteral("lutPath"), lutPath);
     m.insert(QStringLiteral("blendMode"), blendMode);
+    m.insert(QStringLiteral("fitMode"), fitMode);
+    m.insert(QStringLiteral("cropLeft"), cropLeft);
+    m.insert(QStringLiteral("cropRight"), cropRight);
+    m.insert(QStringLiteral("cropTop"), cropTop);
+    m.insert(QStringLiteral("cropBottom"), cropBottom);
+    m.insert(QStringLiteral("borderWidth"), borderWidth);
+    m.insert(QStringLiteral("borderColor"), borderColor);
+    m.insert(QStringLiteral("shadowBlur"), shadowBlur);
+    m.insert(QStringLiteral("shadowColor"), shadowColor);
+    m.insert(QStringLiteral("anchorX"), anchorX);
+    m.insert(QStringLiteral("anchorY"), anchorY);
+    m.insert(QStringLiteral("maskShape"), maskShape);
+    m.insert(QStringLiteral("maskWidth"), maskWidth);
+    m.insert(QStringLiteral("maskHeight"), maskHeight);
+    m.insert(QStringLiteral("maskX"), maskX);
+    m.insert(QStringLiteral("maskY"), maskY);
+    m.insert(QStringLiteral("maskRotation"), maskRotation);
+    m.insert(QStringLiteral("maskFeather"), maskFeather);
+    m.insert(QStringLiteral("maskCornerRadius"), maskCornerRadius);
+    m.insert(QStringLiteral("maskOpacity"), maskOpacity);
+    m.insert(QStringLiteral("maskInverted"), maskInverted);
+    m.insert(QStringLiteral("maskCustomPoints"), maskCustomPoints);
+    m.insert(QStringLiteral("stickerId"), stickerId);
+    m.insert(QStringLiteral("stickerAnim"), stickerAnim);
+    m.insert(QStringLiteral("textTemplateId"), textTemplateId);
+    m.insert(QStringLiteral("fontFamily"), fontFamily);
+    m.insert(QStringLiteral("textFontWeight"), textFontWeight);
+    m.insert(QStringLiteral("textAlign"), textAlign);
+    m.insert(QStringLiteral("textLetterSpacing"), textLetterSpacing);
+    m.insert(QStringLiteral("textLineHeight"), textLineHeight);
+    m.insert(QStringLiteral("textGradientEnabled"), textGradientEnabled);
+    m.insert(QStringLiteral("textGradientStart"), textGradientStart);
+    m.insert(QStringLiteral("textGradientEnd"), textGradientEnd);
+    m.insert(QStringLiteral("textShadowColor"), textShadowColor);
+    m.insert(QStringLiteral("textShadowBlur"), textShadowBlur);
+    m.insert(QStringLiteral("textBgColor"), textBgColor);
+    m.insert(QStringLiteral("textBgOpacity"), textBgOpacity);
+    m.insert(QStringLiteral("textAnchor"), textAnchor);
+    m.insert(QStringLiteral("textAnimationIn"), textAnimationIn);
+    m.insert(QStringLiteral("textAnimationOut"), textAnimationOut);
+    m.insert(QStringLiteral("textAnimDurationSec"), textAnimDurationSec);
+    m.insert(QStringLiteral("textAnimEasing"), textAnimEasing);
     m.insert(QStringLiteral("textColor"), textColor);
     m.insert(QStringLiteral("textStrokeColor"), textStrokeColor);
     m.insert(QStringLiteral("textStrokeWidth"), textStrokeWidth);
@@ -305,6 +471,9 @@ QJsonObject TransitionItem::toJson() const {
     o.insert(QStringLiteral("label"), label);
     o.insert(QStringLiteral("startTicks"), static_cast<double>(startTicks));
     o.insert(QStringLiteral("durationTicks"), static_cast<double>(durationTicks));
+    o.insert(QStringLiteral("softness"), softness);
+    o.insert(QStringLiteral("color"), color);
+    o.insert(QStringLiteral("enabled"), enabled);
     return o;
 }
 
@@ -312,10 +481,13 @@ TransitionItem TransitionItem::fromJson(const QJsonObject& obj) {
     TransitionItem t;
     t.id = obj.value(QStringLiteral("id")).toString();
     t.trackId = obj.value(QStringLiteral("trackId")).toString();
-    t.type = obj.value(QStringLiteral("type")).toString(QStringLiteral("dissolve"));
+    t.type = obj.value(QStringLiteral("type")).toString(QStringLiteral("cross_dissolve"));
     t.label = obj.value(QStringLiteral("label")).toString(QStringLiteral("Cross Dissolve"));
     t.startTicks = static_cast<int64_t>(obj.value(QStringLiteral("startTicks")).toDouble());
     t.durationTicks = static_cast<int64_t>(obj.value(QStringLiteral("durationTicks")).toDouble());
+    t.softness = obj.value(QStringLiteral("softness")).toDouble(0.15);
+    t.color = obj.value(QStringLiteral("color")).toString(QStringLiteral("#000000"));
+    t.enabled = obj.value(QStringLiteral("enabled")).toBool(true);
     return t;
 }
 
@@ -327,6 +499,9 @@ QVariantMap TransitionItem::toVariantMap() const {
     m.insert(QStringLiteral("label"), label);
     m.insert(QStringLiteral("startTicks"), static_cast<qlonglong>(startTicks));
     m.insert(QStringLiteral("durationTicks"), static_cast<qlonglong>(durationTicks));
+    m.insert(QStringLiteral("softness"), softness);
+    m.insert(QStringLiteral("color"), color);
+    m.insert(QStringLiteral("enabled"), enabled);
     return m;
 }
 

@@ -6,8 +6,6 @@ Rectangle {
     id: topBar
     height: Theme.topBarHeight
     color: Theme.bgPanel
-    border.color: Theme.border
-    border.width: 0
 
     signal toggleLeftPanel()
     signal toggleInspector()
@@ -28,18 +26,18 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 12
-        anchors.rightMargin: 12
+        anchors.leftMargin: 14
+        anchors.rightMargin: 14
         spacing: 10
 
         // Brand mark + OR Studio Pro wordmark
         RowLayout {
-            spacing: 8
+            spacing: 9
             Layout.alignment: Qt.AlignVCenter
             Image {
                 source: "qrc:/icons/or_studio_pro.svg"
-                Layout.preferredWidth: 28
-                Layout.preferredHeight: 28
+                Layout.preferredWidth: 32
+                Layout.preferredHeight: 32
                 fillMode: Image.PreserveAspectFit
             }
             ColumnLayout {
@@ -47,20 +45,20 @@ Rectangle {
                 Label {
                     text: "OR STUDIO PRO"
                     color: Theme.textPrimary
-                    font.pixelSize: 12
+                    font.pixelSize: Theme.fontMd
                     font.weight: Font.Bold
                     font.letterSpacing: 0.7
                 }
                 Label {
                     text: "AI VIDEO EDITOR"
                     color: Theme.textMuted
-                    font.pixelSize: 9
+                    font.pixelSize: 11
                     font.letterSpacing: 0.6
                 }
             }
         }
 
-        Rectangle { width: 1; height: 22; color: Theme.border; Layout.leftMargin: 6; Layout.rightMargin: 2 }
+        Rectangle { width: 1; height: 26; color: Theme.border; Layout.leftMargin: 6; Layout.rightMargin: 2 }
 
         // Project pill
         ColumnLayout {
@@ -69,58 +67,58 @@ Rectangle {
             Label {
                 text: "PROJECT"
                 color: Theme.textMuted
-                font.pixelSize: 8
-                font.letterSpacing: 0.6
+                font.pixelSize: 11
+                font.letterSpacing: 0.5
             }
             Label {
                 text: projectModel.hasProject ? projectModel.projectName : "No Project"
                 color: Theme.textPrimary
-                font.pixelSize: 12
+                font.pixelSize: Theme.fontBase
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
-                Layout.maximumWidth: 220
+                Layout.maximumWidth: 230
             }
         }
 
-        Rectangle { width: 1; height: 22; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 2 }
+        Rectangle { width: 1; height: 26; color: Theme.border; Layout.leftMargin: 4; Layout.rightMargin: 2 }
 
         // Undo / Redo / Save
         ToolButton {
             id: undoBtn
             enabled: commandStack.canUndo
-            implicitWidth: 28; implicitHeight: 28
+            implicitWidth: 32; implicitHeight: 32
             onClicked: commandStack.undo()
             ToolTip.visible: hovered; ToolTip.text: commandStack.canUndo ? "Undo: " + commandStack.undoText : "Undo (Ctrl+Z)"
             background: Rectangle { radius: Theme.radiusSm; color: undoBtn.hovered && undoBtn.enabled ? Theme.bgHover : "transparent" }
-            contentItem: OrIcon { name: "undo"; color: undoBtn.enabled ? Theme.textPrimary : Theme.textMuted; width: 15; height: 15; anchors.centerIn: parent }
+            contentItem: OrIcon { name: "undo"; color: undoBtn.enabled ? Theme.textPrimary : Theme.textMuted; width: 16; height: 16; anchors.centerIn: parent }
         }
         ToolButton {
             id: redoBtn
             enabled: commandStack.canRedo
-            implicitWidth: 28; implicitHeight: 28
+            implicitWidth: 32; implicitHeight: 32
             onClicked: commandStack.redo()
             ToolTip.visible: hovered; ToolTip.text: commandStack.canRedo ? "Redo: " + commandStack.redoText : "Redo (Ctrl+Y)"
             background: Rectangle { radius: Theme.radiusSm; color: redoBtn.hovered && redoBtn.enabled ? Theme.bgHover : "transparent" }
-            contentItem: OrIcon { name: "redo"; color: redoBtn.enabled ? Theme.textPrimary : Theme.textMuted; width: 15; height: 15; anchors.centerIn: parent }
+            contentItem: OrIcon { name: "redo"; color: redoBtn.enabled ? Theme.textPrimary : Theme.textMuted; width: 16; height: 16; anchors.centerIn: parent }
         }
 
         Button {
             id: saveBtn
-            implicitHeight: 30
-            leftPadding: 10; rightPadding: 10
+            implicitHeight: 34
+            leftPadding: 12; rightPadding: 12
             onClicked: topBar.saveRequested()
             ToolTip.visible: hovered; ToolTip.text: "Save project (Ctrl+S)"
             background: Rectangle {
                 radius: Theme.radiusSm
                 color: saveBtn.hovered ? Theme.bgHover : Theme.bgSurface
-                border.color: commandStack.dirty ? Theme.accent : Theme.border
+                border.color: commandStack.dirty ? Theme.selectionBorder : Theme.border
                 border.width: 1
             }
             contentItem: RowLayout {
                 spacing: 6
-                OrIcon { name: "save"; color: Theme.textPrimary; width: 13; height: 13 }
-                Label { text: "Save"; color: Theme.textPrimary; font.pixelSize: 12; font.weight: Font.Medium }
-                Rectangle { width: 6; height: 6; radius: 3; color: Theme.accent; visible: commandStack.dirty }
+                OrIcon { name: "save"; color: Theme.textPrimary; width: 15; height: 15 }
+                Label { text: "Save"; color: Theme.textPrimary; font.pixelSize: Theme.fontMd; font.weight: Font.Medium }
+                Rectangle { width: 7; height: 7; radius: 3.5; color: Theme.accentHover; visible: commandStack.dirty }
             }
         }
 
@@ -130,7 +128,7 @@ Rectangle {
         Label {
             text: projectModel.lastSavedText
             color: Theme.textMuted
-            font.pixelSize: 11
+            font.pixelSize: Theme.fontXs
             font.family: Theme.fontMono
         }
 
@@ -140,8 +138,8 @@ Rectangle {
             color: Theme.bgInput
             border.color: Theme.border
             border.width: 1
-            implicitHeight: 28
-            implicitWidth: aspectRow.implicitWidth + 4
+            implicitHeight: 32
+            implicitWidth: aspectRow.implicitWidth + 6
             Row {
                 id: aspectRow
                 anchors.centerIn: parent
@@ -151,19 +149,19 @@ Rectangle {
                     Button {
                         required property string modelData
                         readonly property bool active: projectModel.aspectRatio === modelData
-                        implicitHeight: 22; leftPadding: 8; rightPadding: 8
+                        implicitHeight: 26; leftPadding: 10; rightPadding: 10
                         onClicked: projectModel.aspectRatio = modelData
                         background: Rectangle {
                             radius: 4
                             color: parent.active ? Theme.accentSubtle : "transparent"
-                            border.color: parent.active ? Theme.accent : "transparent"
+                            border.color: parent.active ? Theme.selectionBorder : "transparent"
                             border.width: 1
                         }
                         contentItem: Label {
                             text: modelData
-                            font.pixelSize: 11
+                            font.pixelSize: Theme.fontSm
                             font.weight: parent.active ? Font.DemiBold : Font.Normal
-                            color: parent.active ? Theme.accentHover : Theme.textSecondary
+                            color: parent.active ? Theme.selectionBorder : Theme.textSecondary
                             horizontalAlignment: Text.AlignHCenter
                             verticalAlignment: Text.AlignVCenter
                         }
@@ -176,53 +174,53 @@ Rectangle {
         Row {
             spacing: 4
             ToolButton {
-                implicitWidth: 28; implicitHeight: 28
+                implicitWidth: 32; implicitHeight: 32
                 onClicked: topBar.toggleLeftPanel()
                 ToolTip.visible: hovered; ToolTip.text: "Toggle Media Browser"
                 background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: Theme.border; border.width: 1 }
-                contentItem: OrIcon { name: "panelLeft"; color: Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
+                contentItem: OrIcon { name: "panelLeft"; color: Theme.textSecondary; width: 15; height: 15; anchors.centerIn: parent }
             }
             ToolButton {
-                implicitWidth: 28; implicitHeight: 28
+                implicitWidth: 32; implicitHeight: 32
                 onClicked: topBar.toggleInspector()
                 ToolTip.visible: hovered; ToolTip.text: "Toggle Inspector"
                 background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: Theme.border; border.width: 1 }
-                contentItem: OrIcon { name: "panelRight"; color: Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
+                contentItem: OrIcon { name: "panelRight"; color: Theme.textSecondary; width: 15; height: 15; anchors.centerIn: parent }
             }
             ToolButton {
-                implicitWidth: 28; implicitHeight: 28
+                implicitWidth: 32; implicitHeight: 32
                 onClicked: topBar.toggleTimeline()
                 ToolTip.visible: hovered; ToolTip.text: "Toggle Timeline"
                 background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: Theme.border; border.width: 1 }
-                contentItem: OrIcon { name: "panelBottom"; color: Theme.textSecondary; width: 14; height: 14; anchors.centerIn: parent }
+                contentItem: OrIcon { name: "panelBottom"; color: Theme.textSecondary; width: 15; height: 15; anchors.centerIn: parent }
             }
             ToolButton {
-                implicitWidth: 28; implicitHeight: 28
+                implicitWidth: 32; implicitHeight: 32
                 onClicked: topBar.openTerminal()
-                ToolTip.visible: hovered; ToolTip.text: "AI Agent Terminal (Phase 8)"
+                ToolTip.visible: hovered; ToolTip.text: "AI Agent CLI Terminal (OpenCode / Claude / Codex / PowerShell)"
                 background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgSurface; border.color: Theme.border; border.width: 1 }
-                contentItem: OrIcon { name: "terminal"; color: Theme.accentHover; width: 14; height: 14; anchors.centerIn: parent }
+                contentItem: OrIcon { name: "terminal"; color: Theme.accentHover; width: 15; height: 15; anchors.centerIn: parent }
             }
             ToolButton {
-                implicitWidth: 28; implicitHeight: 28
+                implicitWidth: 32; implicitHeight: 32
                 onClicked: topBar.openSettings()
                 ToolTip.visible: hovered; ToolTip.text: "Preferences & GPU Settings"
                 background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : "transparent" }
-                contentItem: OrIcon { name: "settings"; color: Theme.textSecondary; width: 15; height: 15; anchors.centerIn: parent }
+                contentItem: OrIcon { name: "settings"; color: Theme.textSecondary; width: 16; height: 16; anchors.centerIn: parent }
             }
         }
 
         // Project dropdown
         Button {
             id: projBtn
-            implicitHeight: 30; leftPadding: 10; rightPadding: 8
+            implicitHeight: 34; leftPadding: 10; rightPadding: 8
             onClicked: projMenu.open()
             background: Rectangle { radius: Theme.radiusSm; color: projBtn.hovered ? Theme.bgHover : "transparent" }
             contentItem: RowLayout {
-                spacing: 4
-                OrIcon { name: "folder"; color: Theme.textSecondary; width: 13; height: 13 }
-                Label { text: "Project"; color: Theme.textPrimary; font.pixelSize: 12 }
-                OrIcon { name: "chevronDown"; color: Theme.textSecondary; width: 11; height: 11 }
+                spacing: 5
+                OrIcon { name: "folder"; color: Theme.textSecondary; width: 14; height: 14 }
+                Label { text: "Project"; color: Theme.textPrimary; font.pixelSize: Theme.fontMd }
+                OrIcon { name: "chevronDown"; color: Theme.textSecondary; width: 12; height: 12 }
             }
             Menu {
                 id: projMenu
@@ -233,20 +231,22 @@ Rectangle {
             }
         }
 
-        // Primary Export button
+        // Primary saturated BLUE Export button with crisp white readable text
         Button {
             id: expBtn
-            implicitHeight: 32; leftPadding: 14; rightPadding: 14
+            implicitHeight: 36; leftPadding: 16; rightPadding: 16
             onClicked: topBar.openExport()
             ToolTip.visible: hovered; ToolTip.text: "Open Export Studio"
             background: Rectangle {
                 radius: Theme.radiusSm
-                color: expBtn.hovered ? Theme.accentHover : Theme.accent
+                color: expBtn.pressed ? Theme.exportBlueActive : (expBtn.hovered ? Theme.exportBlueHover : Theme.exportBlue)
+                border.color: "#60A5FA"
+                border.width: 1
             }
             contentItem: RowLayout {
-                spacing: 6
-                OrIcon { name: "export"; color: Theme.accentText; width: 14; height: 14; strokeWidth: 2.0 }
-                Label { text: "Export"; color: Theme.accentText; font.pixelSize: 12; font.weight: Font.Bold }
+                spacing: 7
+                OrIcon { name: "export"; color: Theme.exportText; width: 15; height: 15; strokeWidth: 2.2 }
+                Label { text: "Export"; color: Theme.exportText; font.pixelSize: Theme.fontBase; font.weight: Font.Bold }
             }
         }
     }

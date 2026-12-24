@@ -54,6 +54,27 @@ void Settings::setLastProjectDir(const QString& value) {
     emit lastProjectDirChanged();
 }
 
+QString Settings::lastProjectPath() const {
+    return m_store.value(QStringLiteral("project/lastProjectPath"), QString()).toString();
+}
+
+void Settings::setLastProjectPath(const QString& value) {
+    const QString norm = value.trimmed().isEmpty() ? QString() : QDir::fromNativeSeparators(value.trimmed());
+    if (lastProjectPath() == norm) return;
+    m_store.setValue(QStringLiteral("project/lastProjectPath"), norm);
+    emit lastProjectPathChanged();
+}
+
+bool Settings::restoreLastProject() const {
+    return m_store.value(QStringLiteral("project/restoreLastProject"), true).toBool();
+}
+
+void Settings::setRestoreLastProject(bool enabled) {
+    if (restoreLastProject() == enabled) return;
+    m_store.setValue(QStringLiteral("project/restoreLastProject"), enabled);
+    emit restoreLastProjectChanged();
+}
+
 QString Settings::previewQuality() const {
     return m_store.value(QStringLiteral("playback/previewQuality"), QStringLiteral("full")).toString();
 }

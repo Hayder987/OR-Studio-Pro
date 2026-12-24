@@ -23,7 +23,7 @@ struct EffectParamSpec {
 struct EffectSpec {
     QString id;
     QString name;
-    QString category; // "Blur", "Color", "Stylize", "Keying", "Distort"
+    QString category; // "Blur", "Light", "Stylize", "Distort", "Color"
     QString description;
     QList<EffectParamSpec> params;
     QVariantMap toVariantMap() const;
@@ -32,9 +32,10 @@ struct EffectSpec {
 struct TransitionSpec {
     QString id;
     QString name;
-    QString category; // "Dissolve", "Dip", "Slide", "Zoom", "Wipe", "Stylize"
+    QString category; // "Dissolve", "Dip", "Push", "Slide", "Wipe", "Iris", "Zoom", "Stylize"
     QString description;
     double defaultDurationSec = 1.0;
+    QString xfadeName;
     QVariantMap toVariantMap() const;
 };
 
@@ -56,10 +57,17 @@ public:
     Q_INVOKABLE QVariantMap defaultEffectInstanceVariant(const QString& id) const;
     static QJsonObject defaultEffectInstance(const QString& id);
 
-    // Converts an ordered clip effect stack into FFmpeg -vf filter expressions.
-    static QStringList buildFfmpegVideoFilters(const QJsonArray& effects);
-    // Maps transition id to FFmpeg xfade transition name.
+    // Converts an ordered clip effect stack into FFmpeg filter expressions.
+    // Pass a unique prefix when embedding inside a multi-clip filter_complex graph.
+    static QStringList buildFfmpegVideoFilters(const QJsonArray& effects,
+                                               const QString& uniquePrefix = QStringLiteral("fx"));
+    // Converts an ordered clip effect stack into a safe single-chain filter string (for -vf preview).
+    static QString buildFfmpegVideoFilterChain(const QJsonArray& effects,
+                                               const QString& uniquePrefix = QStringLiteral("pv"));
+    // Maps transition id to verified FFmpeg 9.x xfade transition name.
     static QString ffmpegXfadeName(const QString& transitionId);
+    // Returns true if transition requires custom pre/post styling (e.g., spin, flip, rgb split, color fade).
+    static QString transitionCustomKind(const QString& transitionId);
 
 private:
     void registerDefaults();

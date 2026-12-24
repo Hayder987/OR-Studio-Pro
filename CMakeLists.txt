@@ -125,7 +125,7 @@ add_library(or_motion STATIC
     motion/SubtitleCodec.cpp
 )
 target_include_directories(or_motion PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(or_motion PUBLIC or_core or_timeline or_media Qt6::Core)
+target_link_libraries(or_motion PUBLIC or_core or_timeline or_media Qt6::Core Qt6::Gui Qt6::Svg)
 
 # --- playback library ---
 add_library(or_playback STATIC
@@ -162,7 +162,7 @@ add_library(or_agent STATIC
     agent/AgentTerminalManager.cpp
 )
 target_include_directories(or_agent PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(or_agent PUBLIC or_core or_project or_timeline or_media or_playback or_effects or_ai Qt6::Core)
+target_link_libraries(or_agent PUBLIC or_core or_project or_timeline or_media or_playback or_effects or_ai Qt6::Core Qt6::Network)
 
 # --- export library ---
 add_library(or_export STATIC

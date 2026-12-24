@@ -87,11 +87,19 @@ struct ClipItem {
     double eqLow = 0.0;
     double eqMid = 0.0;
     double eqHigh = 0.0;
+    double eqMidFreq = 1000.0;
+    double highPassHz = 0.0;
+    double lowPassHz = 0.0;
+    double voiceEnhance = 0.0;
+    double duckingAmount = 0.0;
+    double pitchSemitones = 0.0;
+    double crossfadeSec = 0.0;
+    bool monoDownmix = false;
     double compAmount = 0.0;
     double gateAmount = 0.0;
     double denoiseAmount = 0.0;
     double reverbAmount = 0.0;
-    bool limiterEnabled = false;
+    bool limiterEnabled = true;
     bool normalizeEnabled = false;
     QString textContent;
     QString linkedClipId;
@@ -116,8 +124,47 @@ struct ClipItem {
     double gainR = 0.0, gainG = 0.0, gainB = 0.0;
     QString lutPath;
 
-    // Compositing, text style & FX stack
+    // Compositing, overlay, mask, text style & FX stack
     QString blendMode = QStringLiteral("normal");
+    QString fitMode = QStringLiteral("fit");
+    double cropLeft = 0.0, cropRight = 0.0, cropTop = 0.0, cropBottom = 0.0;
+    double borderWidth = 0.0;
+    QString borderColor = QStringLiteral("#FFFFFF");
+    double shadowBlur = 0.0;
+    QString shadowColor = QStringLiteral("#000000");
+    double anchorX = 0.5, anchorY = 0.5;
+    QString maskShape = QStringLiteral("none");
+    double maskWidth = 0.72, maskHeight = 0.72;
+    double maskX = 0.0, maskY = 0.0;
+    double maskRotation = 0.0;
+    double maskFeather = 0.0;
+    double maskCornerRadius = 0.12;
+    double maskOpacity = 1.0;
+    bool maskInverted = false;
+    QString maskCustomPoints;
+
+    QString stickerId;
+    QString stickerAnim = QStringLiteral("none");
+
+    QString textTemplateId;
+    QString fontFamily = QStringLiteral("Segoe UI");
+    int textFontWeight = 700;
+    QString textAlign = QStringLiteral("center");
+    double textLetterSpacing = 0.0;
+    double textLineHeight = 1.15;
+    bool textGradientEnabled = false;
+    QString textGradientStart = QStringLiteral("#FFFFFF");
+    QString textGradientEnd = QStringLiteral("#38BDF8");
+    QString textShadowColor = QStringLiteral("#000000");
+    double textShadowBlur = 6.0;
+    QString textBgColor = QStringLiteral("#000000");
+    double textBgOpacity = 0.0;
+    QString textAnchor = QStringLiteral("bottom");
+    QString textAnimationIn = QStringLiteral("none");
+    QString textAnimationOut = QStringLiteral("none");
+    double textAnimDurationSec = 0.6;
+    QString textAnimEasing = QStringLiteral("ease_out");
+
     QString textColor = QStringLiteral("#FFFFFF");
     QString textStrokeColor = QStringLiteral("#000000");
     double textStrokeWidth = 2.0;
@@ -136,10 +183,13 @@ struct ClipItem {
 struct TransitionItem {
     QString id;
     QString trackId;
-    QString type; // "dissolve", "dip_black", "dip_white", "slide", "zoom", "wipe", "glitch"
+    QString type; // 30 transition ids registered in EffectRegistry
     QString label;
     int64_t startTicks = 0;
     int64_t durationTicks = 0;
+    double softness = 0.15;
+    QString color = QStringLiteral("#000000");
+    bool enabled = true;
 
     QJsonObject toJson() const;
     static TransitionItem fromJson(const QJsonObject& obj);

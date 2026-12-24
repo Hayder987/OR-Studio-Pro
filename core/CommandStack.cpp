@@ -68,6 +68,14 @@ void CommandStack::markClean() {
     emit stateChanged();
 }
 
+void CommandStack::markDirty() {
+    if (m_cleanIndex == -1) {
+        return;
+    }
+    m_cleanIndex = -1;
+    emit stateChanged();
+}
+
 QString CommandStack::undoText() const {
     if (!canUndo()) return {};
     return m_commands[static_cast<size_t>(m_index - 1)]->label();

@@ -32,6 +32,7 @@ class AudioEngine : public QObject {
     Q_PROPERTY(double meterLeft READ meterLeft NOTIFY metersChanged)
     Q_PROPERTY(double meterRight READ meterRight NOTIFY metersChanged)
     Q_PROPERTY(double meterPeakDb READ meterPeakDb NOTIFY metersChanged)
+    Q_PROPERTY(bool clippingDetected READ clippingDetected NOTIFY metersChanged)
     Q_PROPERTY(bool recording READ recording NOTIFY recordingChanged)
     Q_PROPERTY(QString recordingStatus READ recordingStatus NOTIFY recordingChanged)
     Q_PROPERTY(double recordingDurationSec READ recordingDurationSec NOTIFY recordingChanged)
@@ -54,6 +55,7 @@ public:
     double meterLeft() const { return m_meterLeft; }
     double meterRight() const { return m_meterRight; }
     double meterPeakDb() const { return m_meterPeakDb; }
+    bool clippingDetected() const { return m_clippingDetected; }
     bool recording() const { return m_recording; }
     QString recordingStatus() const { return m_recordingStatus; }
     double recordingDurationSec() const { return m_recordingDurationSec; }
@@ -92,6 +94,7 @@ private:
     double m_meterLeft = 0.0;
     double m_meterRight = 0.0;
     double m_meterPeakDb = -60.0;
+    bool m_clippingDetected = false;
 
     bool m_recording = false;
     QString m_recordingStatus;

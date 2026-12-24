@@ -66,8 +66,12 @@ public:
     Q_INVOKABLE bool saveProjectAs(const QString& filePath);
     Q_INVOKABLE void closeProject();
     Q_INVOKABLE bool saveAutosave();
+    Q_INVOKABLE void preserveRecoveryOnExit();
     Q_INVOKABLE bool recoverProject(const QString& projectId);
     Q_INVOKABLE void discardRecovery(const QString& projectId);
+    Q_INVOKABLE void refreshRecentProjects();
+    Q_INVOKABLE static QString normalizeLocalPath(const QString& input);
+    Q_INVOKABLE QString defaultProjectsDir() const;
 
     Q_INVOKABLE QVariantList searchRecentProjects(const QString& query) const;
     Q_INVOKABLE void removeRecentProject(const QString& filePath);
@@ -94,6 +98,7 @@ signals:
     void errorChanged();
 
 private:
+    bool openProjectInternal(const QString& filePath, bool recordRecent);
     bool writeAtomicWithBackup(const QString& filePath, const QByteArray& bytes, bool createBackup);
     void loadRecentList();
     void saveRecentList() const;

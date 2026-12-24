@@ -246,10 +246,26 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
             if (cEnd <= rangeStart || c.startTicks >= rangeEnd) continue;
 
             if (t.kind == TrackKind::Text || t.kind == TrackKind::Subtitle) {
-                if (job.burnSubtitles && !c.textContent.trimmed().isEmpty()) {
+                if (t.kind == TrackKind::Subtitle && job.burnSubtitles && !c.textContent.trimmed().isEmpty()) {
                     const int64_t sMs = std::max<int64_t>(0, ((c.startTicks - rangeStart) * 1000LL) / RationalTime::kTicksPerSecond);
                     const int64_t eMs = std::max<int64_t>(sMs + 200, ((std::min(cEnd, rangeEnd) - rangeStart) * 1000LL) / RationalTime::kTicksPerSecond);
                     subCues.append(SubtitleCue{0, sMs, eMs, c.textContent});
+                } else if (t.kind == TrackKind::Text && t.visible && !c.textContent.trimmed().isEmpty()) {
+                    // Render styled editable text template as high-DPI transparent PNG overlay!
+                    const QString tmpDir = MediaManager::cacheBaseDir() + QStringLiteral("/export_tmp");
+                    QDir().mkpath(tmpDir);
+                    const QString txtPng = tmpDir + QStringLiteral("/txt_%1.png").arg(c.id);
+                    const QString rendered = SubtitleCodec::renderStyledTextPng(c, outW, outH, txtPng, -1.0);
+                    if (!rendered.isEmpty()) {
+                        ClipItem copy = c;
+                        copy.sourcePath = rendered;
+                        copy.scale = 1.0; copy.posX = 0.0; copy.posY = 0.0; copy.rotation = 0.0;
+                        const int64_t clippedStart = std::max(c.startTicks, rangeStart);
+                        const int64_t clippedEnd = std::min(cEnd, rangeEnd);
+                        const double stSec = static_cast<double>(clippedStart - rangeStart) / RationalTime::kTicksPerSecond;
+                        const double dSec = static_cast<double>(clippedEnd - clippedStart) / RationalTime::kTicksPerSecond;
+                        visualInputs.append(InputItem{copy, t, true, false, stSec, dSec, 0.0, 0});
+                    }
                 }
                 continue;
             }
@@ -268,12 +284,17 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
                     audioInputs.append(InputItem{c, t, false, true, stSec, dSec, srcIn, 0});
                 }
             } else if (t.visible) {
-                const bool isImg = (c.kind == QStringLiteral("image"));
+                const bool isImg = (c.kind == QStringLiteral("image") || c.kind == QStringLiteral("sticker"));
                 const bool isSvg = c.sourcePath.toLower().endsWith(QStringLiteral(".svg"));
-                if (isSvg) continue; // SVG stickers handled via raster fallback in future pass
-                visualInputs.append(InputItem{c, t, isImg, false, stSec, dSec, srcIn, 0});
+                ClipItem renderClip = c;
+                if (isSvg) {
+                    SubtitleCodec sc;
+                    const QString pngPath = sc.rasterizeStickerPng(c.sourcePath, 512, 512);
+                    if (pngPath.isEmpty()) continue;
+                    renderClip.sourcePath = pngPath;
+                }
+                visualInputs.append(InputItem{renderClip, t, isImg, false, stSec, dSec, srcIn, 0});
                 if (!isImg && !t.muted && (!anySolo || t.solo)) {
-                    // Include video's embedded audio only if not unlinked/extracted elsewhere
                     const QString probeAudio = m_project ? m_project->findMediaByPath(c.sourcePath).value(QStringLiteral("audioCodec")).toString() : QString();
                     if (!probeAudio.isEmpty() && c.linkedClipId.isEmpty()) {
                         audioInputs.append(InputItem{c, t, false, true, stSec, dSec, srcIn, 0});
@@ -306,6 +327,25 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
              << QStringLiteral("-i") << a.clip.sourcePath;
     }
 
+    // Register optional mask PNG inputs for clips with shape masks
+    QHash<int, int> maskInputIdxByVisual;
+    for (int i = 0; i < visualInputs.size(); ++i) {
+        const auto& v = visualInputs[i];
+        if (v.clip.maskShape != QStringLiteral("none") && !v.clip.maskShape.isEmpty()) {
+            const QString tmpDir = MediaManager::cacheBaseDir() + QStringLiteral("/export_tmp");
+            QDir().mkpath(tmpDir);
+            const QString maskPng = tmpDir + QStringLiteral("/mask_%1.png").arg(v.clip.id);
+            const int mw = std::max(64, (static_cast<int>(std::llround(outW * v.clip.scale)) / 2) * 2);
+            const int mh = std::max(64, (static_cast<int>(std::llround(outH * v.clip.scale)) / 2) * 2);
+            if (!SubtitleCodec::renderMaskAlphaPng(v.clip, mw, mh, maskPng).isEmpty()) {
+                maskInputIdxByVisual.insert(i, nextIdx++);
+                args << QStringLiteral("-loop") << QStringLiteral("1")
+                     << QStringLiteral("-t") << QString::number(v.durSec, 'f', 3)
+                     << QStringLiteral("-i") << maskPng;
+            }
+        }
+    }
+
     // Build filter_complex graph
     QStringList fc;
     fc << QStringLiteral("color=c=black:s=%1x%2:r=%3:d=%4[base0]")
@@ -317,7 +357,25 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
         QStringList vf;
         const int scaledW = std::max(16, (static_cast<int>(std::llround(outW * v.clip.scale)) / 2) * 2);
         const int scaledH = std::max(16, (static_cast<int>(std::llround(outH * v.clip.scale)) / 2) * 2);
-        vf << QStringLiteral("scale=%1:%2:force_original_aspect_ratio=decrease").arg(scaledW).arg(scaledH);
+        // Optional crop
+        if (v.clip.cropLeft > 0.005 || v.clip.cropRight > 0.005 || v.clip.cropTop > 0.005 || v.clip.cropBottom > 0.005) {
+            const double wFrac = std::clamp(1.0 - v.clip.cropLeft - v.clip.cropRight, 0.1, 1.0);
+            const double hFrac = std::clamp(1.0 - v.clip.cropTop - v.clip.cropBottom, 0.1, 1.0);
+            vf << QStringLiteral("crop=iw*%1:ih*%2:iw*%3:ih*%4")
+                      .arg(wFrac, 0, 'f', 3).arg(hFrac, 0, 'f', 3)
+                      .arg(v.clip.cropLeft, 0, 'f', 3).arg(v.clip.cropTop, 0, 'f', 3);
+        }
+        const QString aspectRule = (v.clip.fitMode == QStringLiteral("fill"))
+                                       ? QStringLiteral("increase")
+                                       : ((v.clip.fitMode == QStringLiteral("stretch")) ? QStringLiteral("disable") : QStringLiteral("decrease"));
+        vf << QStringLiteral("scale=%1:%2:force_original_aspect_ratio=%3").arg(scaledW).arg(scaledH).arg(aspectRule);
+        if (v.clip.fitMode == QStringLiteral("fill")) {
+            vf << QStringLiteral("crop=%1:%2").arg(scaledW).arg(scaledH);
+        }
+        if (v.clip.borderWidth >= 1.0) {
+            const int bw = static_cast<int>(std::llround(v.clip.borderWidth));
+            vf << QStringLiteral("pad=iw+%1:ih+%1:%2:%2:color=%3").arg(bw * 2).arg(bw).arg(v.clip.borderColor);
+        }
         if (!v.isImage && std::abs(v.clip.speed - 1.0) > 0.01) {
             vf << QStringLiteral("setpts=(PTS-STARTPTS)/%1").arg(v.clip.speed, 0, 'f', 3);
         } else {
@@ -327,7 +385,7 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
             vf << QStringLiteral("reverse") << QStringLiteral("setpts=PTS-STARTPTS");
         }
 
-        // Color grading eq + temperature/tint/highlights/shadows + optional .cube LUT + EffectRegistry FX stack
+        // Color grading eq + temperature/tint/highlights/shadows + optional .cube LUT + EffectRegistry FX stack (30 effects)
         const bool needsEq = std::abs(v.clip.exposure) > 0.01 || std::abs(v.clip.contrast - 1.0) > 0.01
                              || std::abs(v.clip.saturation - 1.0) > 0.01 || std::abs(v.clip.vibrance) > 0.01;
         if (needsEq) {
@@ -346,7 +404,7 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
         if (!v.clip.lutPath.isEmpty() && QFileInfo::exists(v.clip.lutPath)) {
             vf << QStringLiteral("lut3d='%1'").arg(escapeFilterPath(v.clip.lutPath));
         }
-        vf << EffectRegistry::buildFfmpegVideoFilters(v.clip.effects);
+        vf << EffectRegistry::buildFfmpegVideoFilters(v.clip.effects, QStringLiteral("ex%1").arg(i));
 
         // Optional rotation, opacity & track transition fades (while clip PTS starts at 0)
         bool hasAlpha = false;
@@ -363,18 +421,22 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
 
         const int64_t clipEndTicks = v.clip.startTicks + v.clip.durationTicks;
         for (const auto& tr : v.track.transitions) {
+            if (!tr.enabled) continue;
             const int64_t trEnd = tr.startTicks + tr.durationTicks;
             const double trDurSec = std::max(0.1, static_cast<double>(tr.durationTicks) / RationalTime::kTicksPerSecond);
-            const double fadeDur = std::min(v.durSec * 0.45, trDurSec * 0.5);
+            const double fadeDur = std::min(v.durSec * 0.48, trDurSec * 0.5);
             const bool overlapsStart = (tr.startTicks < v.clip.startTicks + tr.durationTicks && trEnd > v.clip.startTicks
                                         && std::abs((tr.startTicks + tr.durationTicks / 2) - v.clip.startTicks) <= tr.durationTicks);
             const bool overlapsEnd = (tr.startTicks < clipEndTicks && trEnd > clipEndTicks - tr.durationTicks
                                       && std::abs((tr.startTicks + tr.durationTicks / 2) - clipEndTicks) <= tr.durationTicks);
+            const QString customKind = EffectRegistry::transitionCustomKind(tr.type);
             if (fadeDur >= 0.05 && overlapsStart) {
-                if (tr.type == QStringLiteral("dip_black")) {
+                if (customKind == QStringLiteral("dip_black")) {
                     vf << QStringLiteral("fade=t=in:st=0:d=%1:color=black").arg(fadeDur, 0, 'f', 3);
-                } else if (tr.type == QStringLiteral("dip_white")) {
+                } else if (customKind == QStringLiteral("dip_white")) {
                     vf << QStringLiteral("fade=t=in:st=0:d=%1:color=white").arg(fadeDur, 0, 'f', 3);
+                } else if (customKind == QStringLiteral("color_fade")) {
+                    vf << QStringLiteral("fade=t=in:st=0:d=%1:color=%2").arg(fadeDur, 0, 'f', 3).arg(tr.color);
                 } else {
                     if (!hasAlpha) { vf << QStringLiteral("format=yuva420p"); hasAlpha = true; }
                     vf << QStringLiteral("fade=t=in:st=0:d=%1:alpha=1").arg(fadeDur, 0, 'f', 3);
@@ -382,10 +444,12 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
             }
             if (fadeDur >= 0.05 && overlapsEnd) {
                 const double fadeSt = std::max(0.0, v.durSec - fadeDur);
-                if (tr.type == QStringLiteral("dip_black")) {
+                if (customKind == QStringLiteral("dip_black")) {
                     vf << QStringLiteral("fade=t=out:st=%1:d=%2:color=black").arg(fadeSt, 0, 'f', 3).arg(fadeDur, 0, 'f', 3);
-                } else if (tr.type == QStringLiteral("dip_white")) {
+                } else if (customKind == QStringLiteral("dip_white")) {
                     vf << QStringLiteral("fade=t=out:st=%1:d=%2:color=white").arg(fadeSt, 0, 'f', 3).arg(fadeDur, 0, 'f', 3);
+                } else if (customKind == QStringLiteral("color_fade")) {
+                    vf << QStringLiteral("fade=t=out:st=%1:d=%2:color=%3").arg(fadeSt, 0, 'f', 3).arg(fadeDur, 0, 'f', 3).arg(tr.color);
                 } else {
                     if (!hasAlpha) { vf << QStringLiteral("format=yuva420p"); hasAlpha = true; }
                     vf << QStringLiteral("fade=t=out:st=%1:d=%2:alpha=1").arg(fadeSt, 0, 'f', 3).arg(fadeDur, 0, 'f', 3);
@@ -393,22 +457,68 @@ QStringList ExportEngine::buildFfmpegArgs(const ExportJobSpec& job, double* outD
             }
         }
 
-        if (v.startSec > 0.001) {
-            vf << QStringLiteral("setpts=PTS+%1/TB").arg(v.startSec, 0, 'f', 3);
+        const QString preMaskTag = QStringLiteral("vpre%1").arg(i);
+        const QString vTag = QStringLiteral("vclip%1").arg(i);
+        if (maskInputIdxByVisual.contains(i)) {
+            if (!hasAlpha) { vf << QStringLiteral("format=yuva420p"); }
+            fc << QStringLiteral("[%1:v]%2,format=rgba,scale=w=%3:h=%4:force_original_aspect_ratio=decrease,pad=w=%3:h=%4:x=(ow-iw)/2:y=(oh-ih)/2:color=black@0[%5]")
+                      .arg(v.inputIdx).arg(vf.join(QLatin1Char(','))).arg(scaledW).arg(scaledH).arg(preMaskTag);
+            const QString mTag = QStringLiteral("vmask%1").arg(i);
+            fc << QStringLiteral("[%1:v]scale=w=%2:h=%3,format=gray[%4]")
+                      .arg(maskInputIdxByVisual.value(i)).arg(scaledW).arg(scaledH).arg(mTag);
+            const QString shiftPts = (v.startSec > 0.001)
+                                         ? QStringLiteral(",setpts=PTS+%1/TB").arg(v.startSec, 0, 'f', 3)
+                                         : QString();
+            fc << QStringLiteral("[%1][%2]alphamerge%3[%4]").arg(preMaskTag, mTag, shiftPts, vTag);
+        } else {
+            if (v.startSec > 0.001) {
+                vf << QStringLiteral("setpts=PTS+%1/TB").arg(v.startSec, 0, 'f', 3);
+            }
+            fc << QStringLiteral("[%1:v]%2[%3]").arg(v.inputIdx).arg(vf.join(QLatin1Char(',')), vTag);
         }
 
-        const QString vTag = QStringLiteral("vclip%1").arg(i);
-        fc << QStringLiteral("[%1:v]%2[%3]").arg(v.inputIdx).arg(vf.join(QLatin1Char(',')), vTag);
-
-        const QString outTag = QStringLiteral("base%1").arg(i + 1);
-        const int ox = static_cast<int>(std::llround(v.clip.posX));
-        const int oy = static_cast<int>(std::llround(v.clip.posY));
-        fc << QStringLiteral("[%1][%2]overlay=x=(W-w)/2+%3:y=(H-h)/2+%4:enable='between(t,%5,%6)':eof_action=pass[%7]")
-                  .arg(lastV, vTag)
-                  .arg(ox).arg(oy)
-                  .arg(v.startSec, 0, 'f', 3)
-                  .arg(v.startSec + v.durSec, 0, 'f', 3)
-                  .arg(outTag);
+        // Check if there is an adjacent previous clip on the same track with an active xfade transition
+        QString outTag = QStringLiteral("base%1").arg(i + 1);
+        const int ox = static_cast<int>(std::llround(v.clip.posX * (outW / 1920.0)));
+        const int oy = static_cast<int>(std::llround(v.clip.posY * (outH / 1080.0)));
+        bool usedXfade = false;
+        if (i > 0 && visualInputs[i - 1].track.id == v.track.id && !v.isImage && !visualInputs[i - 1].isImage) {
+            const auto& prev = visualInputs[i - 1];
+            const double prevEnd = prev.startSec + prev.durSec;
+            if (std::abs(v.startSec - prevEnd) < 0.25 || v.startSec < prevEnd) {
+                for (const auto& tr : v.track.transitions) {
+                    if (!tr.enabled) continue;
+                    const double trMid = static_cast<double>(tr.startTicks + tr.durationTicks / 2) / RationalTime::kTicksPerSecond;
+                    if (std::abs(trMid - v.startSec) <= std::max(0.5, static_cast<double>(tr.durationTicks) / RationalTime::kTicksPerSecond)) {
+                        const QString cKind = EffectRegistry::transitionCustomKind(tr.type);
+                        if (cKind == QStringLiteral("xfade")) {
+                            const QString xfName = EffectRegistry::ffmpegXfadeName(tr.type);
+                            const double xfDur = std::clamp(static_cast<double>(tr.durationTicks) / RationalTime::kTicksPerSecond,
+                                                            0.15, std::min(prev.durSec, v.durSec) * 0.6);
+                            const double offset = std::max(0.0, v.startSec - xfDur * 0.5);
+                            const QString normBase = QStringLiteral("xfb%1").arg(i);
+                            const QString normClip = QStringLiteral("xfc%1").arg(i);
+                            fc << QStringLiteral("[%1]fps=%2,format=yuv420p,setsar=1[%3]").arg(lastV).arg(fps, 0, 'f', 3).arg(normBase);
+                            fc << QStringLiteral("[%1]scale=%2:%3:force_original_aspect_ratio=decrease,pad=%2:%3:(ow-iw)/2:(oh-ih)/2,fps=%4,format=yuv420p,setsar=1,setpts=PTS-STARTPTS[%5]")
+                                      .arg(vTag).arg(outW).arg(outH).arg(fps, 0, 'f', 3).arg(normClip);
+                            fc << QStringLiteral("[%1][%2]xfade=transition=%3:duration=%4:offset=%5[%6]")
+                                      .arg(normBase, normClip, xfName)
+                                      .arg(xfDur, 0, 'f', 3).arg(offset, 0, 'f', 3).arg(outTag);
+                            usedXfade = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!usedXfade) {
+            fc << QStringLiteral("[%1][%2]overlay=x=(W-w)/2+%3:y=(H-h)/2+%4:enable='between(t,%5,%6)':eof_action=pass[%7]")
+                      .arg(lastV, vTag)
+                      .arg(ox).arg(oy)
+                      .arg(v.startSec, 0, 'f', 3)
+                      .arg(v.startSec + v.durSec, 0, 'f', 3)
+                      .arg(outTag);
+        }
         lastV = outTag;
     }
 

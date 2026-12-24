@@ -7,7 +7,9 @@
 
 #include <QAtomicInt>
 #include <QElapsedTimer>
+#include <QHash>
 #include <QObject>
+#include <QQueue>
 #include <QString>
 #include <QTimer>
 #include <QVariantList>
@@ -81,6 +83,7 @@ public:
     Q_INVOKABLE void refreshLayers();
     Q_INVOKABLE QString extractGradedFrameSync(const QString& sourcePath, double sourceSec,
                                                const QVariantMap& clipParams, int targetWidth = 960);
+    Q_INVOKABLE QString maskOverlayPathForClip(const QVariantMap& clipParams);
     Q_INVOKABLE void waitForPreviewFrame(int timeoutMs = 5000);
 
 signals:
@@ -131,6 +134,10 @@ private:
     QString m_scrubFramePath;
     QString m_rawFramePath;
     QString m_lastScrubKey;
+    QString m_lastScrubClipId;
+    QHash<QString, QString> m_framePathCache;
+    QQueue<QString> m_frameCacheOrder;
+    QAtomicInt m_scrubRequestSeq{0};
     QAtomicInt m_lastGradeUsedGpu{0};
     bool m_scopesEnabled = false;
     QVariantMap m_liveScopes;

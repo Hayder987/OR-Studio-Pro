@@ -800,9 +800,11 @@ void MediaManager::addMediaToTimeline(const QString& mediaId, qlonglong startTic
     const QVariantMap item = m_project->findMediaItem(mediaId);
     if (item.isEmpty()) return;
     const QString mediaType = item.value(QStringLiteral("mediaType")).toString();
-    const QString clipKind = (mediaType == QStringLiteral("caption")) ? QStringLiteral("text") : mediaType;
-    const QString trackId = targetTrackId.isEmpty() ? m_timeline->firstTrackIdByKind(clipKind) : targetTrackId;
+    const QString clipKind = (mediaType == QStringLiteral("caption")) ? QStringLiteral("subtitle") : mediaType;
     const qlonglong pos = (startTicks >= 0) ? startTicks : m_timeline->playheadTicks();
+    const qlonglong dur = std::max<qlonglong>(60000LL, item.value(QStringLiteral("durationTicks"), 240000LL).toLongLong());
+    const QString trackId = m_timeline->findOrCreateCompatibleTrack(clipKind, pos, dur, targetTrackId);
+    if (trackId.isEmpty()) return;
 
     m_timeline->addClip(trackId, {
         {QStringLiteral("mediaId"), mediaId},
@@ -813,7 +815,7 @@ void MediaManager::addMediaToTimeline(const QString& mediaId, qlonglong startTic
         {QStringLiteral("filmstripFrames"), item.value(QStringLiteral("filmstripFrames"))},
         {QStringLiteral("waveformPeaks"), item.value(QStringLiteral("waveformPeaks"))},
         {QStringLiteral("startTicks"), pos},
-        {QStringLiteral("durationTicks"), item.value(QStringLiteral("durationTicks"), 240000LL)}
+        {QStringLiteral("durationTicks"), dur}
     });
 }
 

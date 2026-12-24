@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QUuid>
 #include <cmath>
 
@@ -33,6 +34,26 @@ ProjectModel::ProjectModel(CommandStack* commandStack, TimelineModel* timeline,
 
 void ProjectModel::setAutosaveIntervalSec(int seconds) {
     m_autosaveTimer.setInterval(std::max(15, seconds) * 1000);
+}
+
+QString ProjectModel::normalizeLocalPath(const QString& input) {
+    QString trimmed = input.trimmed();
+    if (trimmed.isEmpty()) return {};
+    if (trimmed.startsWith(QStringLiteral("file:"), Qt::CaseInsensitive)) {
+        const QUrl url(trimmed);
+        if (url.isLocalFile()) {
+            return QDir::fromNativeSeparators(QDir::cleanPath(url.toLocalFile()));
+        }
+        trimmed = url.path();
+    }
+    return QDir::fromNativeSeparators(QDir::cleanPath(trimmed));
+}
+
+QString ProjectModel::defaultProjectsDir() const {
+    const QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    const QString dir = docs + QStringLiteral("/OR Studio Pro Projects");
+    QDir().mkpath(dir);
+    return QDir::fromNativeSeparators(dir);
 }
 
 QString ProjectModel::recentStorePath() const {
@@ -82,7 +103,9 @@ void ProjectModel::setAspectRatio(const QString& aspect) {
 bool ProjectModel::createProject(const QVariantMap& options) {
     setError(QString());
     const QString name = options.value(QStringLiteral("name"), QStringLiteral("Untitled Project")).toString().trimmed();
-    const QString dirPath = options.value(QStringLiteral("location")).toString().trimmed();
+    const QString rawLocation = normalizeLocalPath(options.value(QStringLiteral("location")).toString());
+    const QString rawFilePath = normalizeLocalPath(options.value(QStringLiteral("filePath")).toString());
+    const bool allowOverwrite = options.value(QStringLiteral("overwriteExisting"), false).toBool();
     const int width = std::max(320, options.value(QStringLiteral("width"), 1920).toInt());
     const int height = std::max(240, options.value(QStringLiteral("height"), 1080).toInt());
     const int fpsNum = std::max(1, options.value(QStringLiteral("fpsNum"), 30).toInt());
@@ -116,12 +139,29 @@ bool ProjectModel::createProject(const QVariantMap& options) {
 
     m_hasProject = true;
     m_projectPath.clear();
-    if (!dirPath.isEmpty()) {
-        QDir().mkpath(dirPath);
+    QString targetPath;
+    if (!rawFilePath.isEmpty()) {
+        targetPath = rawFilePath;
+        if (!targetPath.endsWith(QStringLiteral(".%1").arg(QLatin1String(AppInfo::kProjectExtension)), Qt::CaseInsensitive)) {
+            targetPath += QStringLiteral(".%1").arg(QLatin1String(AppInfo::kProjectExtension));
+        }
+    } else if (!rawLocation.isEmpty()) {
+        QDir().mkpath(rawLocation);
         QString safeName = m_projectName;
         for (const QChar ch : QStringLiteral("<>:\"/\\|?*")) safeName.replace(ch, QLatin1Char('_'));
-        m_projectPath = QDir(dirPath).filePath(QStringLiteral("%1.%2").arg(safeName, QLatin1String(AppInfo::kProjectExtension)));
+        targetPath = QDir(rawLocation).filePath(QStringLiteral("%1.%2").arg(safeName, QLatin1String(AppInfo::kProjectExtension)));
+    }
+    if (!targetPath.isEmpty()) {
+        const QFileInfo targetInfo(targetPath);
+        QDir().mkpath(targetInfo.absolutePath());
+        if (targetInfo.exists() && !allowOverwrite) {
+            m_hasProject = false;
+            setError(QStringLiteral("A project already exists at '%1'. Choose a different name or folder.").arg(targetPath));
+            return false;
+        }
+        m_projectPath = targetPath;
         if (!saveProject()) {
+            m_hasProject = false;
             return false;
         }
     } else {
@@ -270,7 +310,10 @@ bool ProjectModel::saveProject() {
 bool ProjectModel::saveProjectAs(const QString& filePath) {
     if (!m_hasProject || filePath.trimmed().isEmpty()) return false;
     setError(QString());
-    const QString normalized = QDir::fromNativeSeparators(filePath.trimmed());
+    QString normalized = normalizeLocalPath(filePath);
+    if (!normalized.endsWith(QStringLiteral(".%1").arg(QLatin1String(AppInfo::kProjectExtension)), Qt::CaseInsensitive)) {
+        normalized += QStringLiteral(".%1").arg(QLatin1String(AppInfo::kProjectExtension));
+    }
     const QByteArray json = QJsonDocument(serializeProjectJson()).toJson(QJsonDocument::Indented);
     if (!writeAtomicWithBackup(normalized, json, true)) {
         return false;
@@ -291,23 +334,38 @@ bool ProjectModel::saveProjectAs(const QString& filePath) {
 }
 
 bool ProjectModel::openProject(const QString& filePath) {
+    return openProjectInternal(filePath, true);
+}
+
+bool ProjectModel::openProjectInternal(const QString& filePath, bool recordRecent) {
     setError(QString());
-    const QString normalized = QDir::fromNativeSeparators(filePath.trimmed());
+    const QString normalized = normalizeLocalPath(filePath);
+    if (normalized.isEmpty()) {
+        setError(QStringLiteral("Project path is empty."));
+        return false;
+    }
     QFile f(normalized);
+    if (!f.exists()) {
+        refreshRecentProjects();
+        setError(QStringLiteral("Project file not found: %1").arg(normalized));
+        return false;
+    }
     if (!f.open(QIODevice::ReadOnly)) {
-        setError(QStringLiteral("Cannot open project file: %1").arg(normalized));
+        setError(QStringLiteral("Cannot open project file '%1': %2").arg(normalized, f.errorString()));
         return false;
     }
     QJsonParseError err{};
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
     if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        setError(QStringLiteral("Invalid project JSON: %1").arg(err.errorString()));
+        setError(QStringLiteral("Invalid project JSON in '%1': %2").arg(normalized, err.errorString()));
         return false;
     }
     if (!loadProjectJson(doc.object(), normalized)) {
         return false;
     }
-    upsertRecent(m_projectName, normalized);
+    if (recordRecent) {
+        upsertRecent(m_projectName, normalized);
+    }
     Logger::info(QStringLiteral("project"), QStringLiteral("Opened project: %1").arg(normalized));
     return true;
 }
@@ -338,6 +396,15 @@ bool ProjectModel::saveAutosave() {
     return true;
 }
 
+void ProjectModel::preserveRecoveryOnExit() {
+    if (!m_hasProject) return;
+    if (m_stack && m_stack->isDirty()) {
+        saveAutosave();
+        Logger::info(QStringLiteral("project"),
+                     QStringLiteral("Preserved recovery autosave on exit for '%1'").arg(m_projectName));
+    }
+}
+
 QVariantList ProjectModel::recoveryEntriesVariant() const {
     if (!m_db) return {};
     QVariantList valid;
@@ -357,9 +424,12 @@ bool ProjectModel::recoverProject(const QString& projectId) {
         if (m.value(QStringLiteral("projectId")).toString() == projectId) {
             const QString autoPath = m.value(QStringLiteral("autosavePath")).toString();
             const QString origPath = m.value(QStringLiteral("projectPath")).toString();
-            if (openProject(autoPath)) {
+            if (openProjectInternal(autoPath, false)) {
                 m_projectPath = origPath;
+                m_lastSavedText = QStringLiteral("recovered (unsaved)");
+                if (m_stack) m_stack->markDirty();
                 emit projectChanged();
+                emit savedChanged();
                 return true;
             }
         }
@@ -380,6 +450,11 @@ void ProjectModel::discardRecovery(const QString& projectId) {
     }
 }
 
+void ProjectModel::refreshRecentProjects() {
+    loadRecentList();
+    emit recentChanged();
+}
+
 void ProjectModel::loadRecentList() {
     m_recentProjects.clear();
     QFile f(recentStorePath());
@@ -388,7 +463,10 @@ void ProjectModel::loadRecentList() {
     if (!doc.isArray()) return;
     for (const auto& v : doc.array()) {
         QVariantMap item = v.toObject().toVariantMap();
-        item.insert(QStringLiteral("exists"), QFile::exists(item.value(QStringLiteral("path")).toString()));
+        const QString norm = normalizeLocalPath(item.value(QStringLiteral("path")).toString());
+        if (norm.isEmpty()) continue;
+        item.insert(QStringLiteral("path"), norm);
+        item.insert(QStringLiteral("exists"), QFile::exists(norm));
         m_recentProjects.append(item);
     }
 }

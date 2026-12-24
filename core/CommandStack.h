@@ -38,6 +38,7 @@ public:
     Q_INVOKABLE bool redo();
     Q_INVOKABLE void clear();
     Q_INVOKABLE void markClean();
+    Q_INVOKABLE void markDirty();
     Q_INVOKABLE QVariantList historyList() const;
 
     bool canUndo() const { return m_index > 0; }

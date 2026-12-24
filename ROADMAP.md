@@ -94,3 +94,11 @@ Statuses: `Pending` | `In Progress` | `Blocked` | `Done`
 | P10-03 | Licensing audit & notices | `THIRD_PARTY_NOTICES.md`, Qt LGPL compliance, FFmpeg GPL/LGPL packaging note | P10-01 | Clear licensing documentation | Done |
 | P10-04 | Portable bundle & installer | `windeployqt` staging in `dist/ORStudioPro-portable/`, ZIP package, app `.ico`, metadata, `.orsp` CLI open, Inno Setup 6 Windows installer (`ORStudioPro-Setup-1.0.0-x64.exe`) + WiX v4 template | P10-03 | Standalone exe, installer & ZIP built | Done |
 | P10-05 | Final release verification & push | Test portable exe & installed exe (stripped Qt/MinGW PATH, `.orsp` open, uninstall), SHA-256 sums, update docs, commit & verified push | P10-04 | All packages verified, pushed to `origin/main` | Done |
+
+## Post-v1.0.0 Upgrade Sweep (ADDFEATUREFIX.md)
+| ID | Task | Scope | Deps | Acceptance Criteria | Status |
+|---|---|---|---|---|---|
+| U-01 | Project management, 20-track timeline, drag-drop, & UI readability | URL-decoded open, save dir/Browse, autosave/recovery, 20-track cap, `+4px` typography, blue Export CTA, `#7DD3FC` selection | P10-05 | Verified in code, build, visual QA, & `testUpgradeProject20TracksAndAgentBridge` | Done |
+| U-02 | 30 effects, 30 transitions, 30 titles, 30 SVG stickers, 10 masks | Genuine FFmpeg 9.0.2 execution + `xfade`/sticker/mask/gradient-title export parity + live matte mask preview | U-01 | All 30+30+30+30+10 tested via `or_foundation_tests.exe` & parity frame grabs | Done |
+| U-03 | Audio studio, Inspector polish, dark dialog chrome & CLI bridge | Gain staging/limiter/EQ filters, Inspector `swatches`/flat-preset/`ScrollView` fixes, dark dialog headers/footers, `.cmd`/`.exe` AI CLI resolution + loopback HTTP/JSON bridge | U-02 | Zero QML warnings, all dialogs visually verified, bridge auth tested | Done |
+| U-04 | Recovery/relink QA & final distribution bundle | `testRecoveryAndRelink` (20/20 tests), portable + Inno Setup installer + full bundle ZIP, SHA-256 sums, stripped-PATH smoke test | U-03 | 20/20 tests pass, ExitCode 0 stripped-PATH, release committed on `main` | Done |

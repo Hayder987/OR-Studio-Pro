@@ -26,6 +26,41 @@ ApplicationWindow {
     property bool _savedTimeline: true
     property string activeCategory: "media"
 
+    // Preserve recovery autosave safely on window close without overwriting user project file
+    onClosing: function(close) {
+        if (projectModel.hasProject) {
+            playbackController.pause();
+            projectModel.preserveRecoveryOnExit();
+        }
+        appSettings.sync();
+        close.accepted = true;
+    }
+
+    // Shared custom drag state for rock-solid drag-and-drop (Media, Text, Effects, Stickers, Transitions)
+    property var activeAssetDrag: null // { kind: "media"|"text"|"effect"|"sticker"|"transition", id, label }
+    property real assetDragX: 0
+    property real assetDragY: 0
+
+    function beginAssetDrag(item, winX, winY) {
+        activeAssetDrag = item;
+        assetDragX = winX;
+        assetDragY = winY;
+    }
+    function updateAssetDrag(winX, winY) {
+        assetDragX = winX;
+        assetDragY = winY;
+    }
+    function finishAssetDrag(winX, winY) {
+        if (!activeAssetDrag) return;
+        var item = activeAssetDrag;
+        activeAssetDrag = null;
+        if (!timelinePanel || !timelinePanel.visible) return;
+        var pt = timelinePanel.mapFromItem(root.contentItem, winX, winY);
+        if (pt.x >= 0 && pt.y >= 0 && pt.x <= timelinePanel.width && pt.y <= timelinePanel.height) {
+            timelinePanel.handleAssetDrop(item);
+        }
+    }
+
     // Global keyboard shortcuts
     Shortcut { sequence: "Ctrl+Z"; onActivated: commandStack.undo() }
     Shortcut { sequence: "Ctrl+Y"; onActivated: commandStack.redo() }
@@ -115,22 +150,22 @@ ApplicationWindow {
 
                     LeftBrowserPanel {
                         visible: root.showLeftPanel
-                        SplitView.preferredWidth: 278
-                        SplitView.minimumWidth: 210
-                        SplitView.maximumWidth: 460
+                        SplitView.preferredWidth: 320
+                        SplitView.minimumWidth: 250
+                        SplitView.maximumWidth: 500
                         activeCategory: root.activeCategory
                         onCloseRequested: root.showLeftPanel = false
-                        onAddTextRequested: function(presetTitle) {
-                            var trkId = timelineModel.firstTrackIdByKind("text");
-                            timelineModel.addClip(trkId, {
-                                name: presetTitle,
-                                kind: "text",
-                                textContent: presetTitle,
-                                startTicks: timelineModel.playheadTicks,
-                                durationTicks: 240000
-                            });
+                        onAddTextRequested: function(preset) {
+                            var title = (typeof preset === "string") ? preset : (preset.name || "Title");
+                            var tmpl = (typeof preset === "object" && preset) ? preset : {};
+                            timelineModel.addStyledTextAtPlayhead(title, tmpl);
                         }
-                        onAddTransitionRequested: timelineModel.addDissolveAtSelectedCut()
+                        onAddTransitionRequested: function(trId, trName, trDur) {
+                            timelineModel.addTransitionAtSelectedCut(trId || "cross_dissolve", trName || "Cross Dissolve", trDur || 1.0);
+                        }
+                        onAssetDragStarted: function(item, gx, gy) { root.beginAssetDrag(item, gx, gy); }
+                        onAssetDragMoved: function(gx, gy) { root.updateAssetDrag(gx, gy); }
+                        onAssetDragEnded: function(gx, gy) { root.finishAssetDrag(gx, gy); }
                     }
 
                     ProgramMonitor {
@@ -158,9 +193,9 @@ ApplicationWindow {
 
                     InspectorPanel {
                         visible: root.showInspector
-                        SplitView.preferredWidth: 296
-                        SplitView.minimumWidth: 230
-                        SplitView.maximumWidth: 460
+                        SplitView.preferredWidth: 336
+                        SplitView.minimumWidth: 270
+                        SplitView.maximumWidth: 520
                         onCloseRequested: root.showInspector = false
                         onOpenMixerRequested: mixerDlg.open()
                     }
@@ -169,10 +204,40 @@ ApplicationWindow {
 
             // Lower workspace: MANDATORY timeline design matching lower-ui-timeline-design.png
             TimelinePanel {
+                id: timelinePanel
                 visible: root.showTimeline
                 SplitView.fillWidth: true
-                SplitView.preferredHeight: Math.round(root.height * 0.37)
-                SplitView.minimumHeight: 210
+                SplitView.preferredHeight: Math.round(root.height * 0.39)
+                SplitView.minimumHeight: 230
+            }
+        }
+    }
+
+    // Visual drag ghost floating above all panels while dragging Media/Text/Effects/Stickers/Transitions
+    Rectangle {
+        visible: root.activeAssetDrag !== null
+        z: 9999
+        x: Math.min(root.width - width - 8, Math.max(8, root.assetDragX + 12))
+        y: Math.min(root.height - height - 8, Math.max(8, root.assetDragY - 14))
+        width: ghostLbl.implicitWidth + 32
+        height: 34
+        radius: 7
+        color: "#E6101B2D"
+        border.color: Theme.selectionBorder
+        border.width: 1.5
+        RowLayout {
+            anchors.centerIn: parent; spacing: 7
+            OrIcon {
+                name: root.activeAssetDrag ? (root.activeAssetDrag.kind === "effect" ? "effects"
+                       : (root.activeAssetDrag.kind === "sticker" ? "stickers"
+                       : (root.activeAssetDrag.kind === "text" ? "text"
+                       : (root.activeAssetDrag.kind === "transition" ? "transitions" : "media")))) : "media"
+                color: Theme.selectionBorder; width: 15; height: 15
+            }
+            Label {
+                id: ghostLbl
+                text: root.activeAssetDrag ? ("Drop at playhead: " + root.activeAssetDrag.label) : ""
+                color: Theme.textPrimary; font.pixelSize: Theme.fontSm; font.weight: Font.DemiBold
             }
         }
     }
@@ -203,7 +268,7 @@ ApplicationWindow {
         standardButtons: Dialog.Ok
         background: Rectangle { radius: Theme.radiusLg; color: Theme.bgPanel; border.color: Theme.borderStrong; border.width: 1 }
         function showMessage(t, b) { title = t; bodyText = b; open(); }
-        Label { width: parent.width; text: noticeDlg.bodyText; color: Theme.textSecondary; font.pixelSize: 12; wrapMode: Text.WordWrap }
+        Label { width: parent.width; text: noticeDlg.bodyText; color: Theme.textSecondary; font.pixelSize: Theme.fontBase; wrapMode: Text.WordWrap }
     }
 
     FileDialog {
@@ -211,8 +276,12 @@ ApplicationWindow {
         title: "Open OR Studio Pro Project"
         nameFilters: ["OR Studio Pro Project (*.orsp)"]
         onAccepted: {
-            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
-            if (projectModel.openProject(p)) root.showWelcome = false;
+            var p = projectModel.normalizeLocalPath(selectedFile.toString());
+            if (projectModel.openProject(p)) {
+                root.showWelcome = false;
+            } else {
+                noticeDlg.showMessage("Open Project Failed", projectModel.lastError || ("Could not open: " + p));
+            }
         }
     }
 
@@ -223,8 +292,10 @@ ApplicationWindow {
         defaultSuffix: "orsp"
         nameFilters: ["OR Studio Pro Project (*.orsp)"]
         onAccepted: {
-            var p = selectedFile.toString().replace(/^file:\/\/\//, "");
-            projectModel.saveProjectAs(p);
+            var p = projectModel.normalizeLocalPath(selectedFile.toString());
+            if (!projectModel.saveProjectAs(p)) {
+                noticeDlg.showMessage("Save Project Failed", projectModel.lastError || ("Could not save: " + p));
+            }
         }
     }
 }
