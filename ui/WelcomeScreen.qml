@@ -14,6 +14,65 @@ Rectangle {
     property string searchQuery: ""
     property string errorBanner: ""
 
+    function sanitizedProjectFileName(raw) {
+        var s = (raw || "").trim();
+        if (s === "") s = "Untitled Project";
+        return s.replace(/[<>:"\/\\|?*]/g, "_");
+    }
+
+    component NewProjCombo: ComboBox {
+        id: npc
+        implicitHeight: 36
+        font.pixelSize: Theme.fontSm
+        background: Rectangle {
+            radius: Theme.radiusSm
+            color: Theme.bgInput
+            border.color: npc.activeFocus ? Theme.accent : Theme.border
+            border.width: 1
+        }
+        contentItem: Label {
+            leftPadding: 10; rightPadding: 24
+            text: npc.displayText
+            color: Theme.textPrimary
+            font.pixelSize: Theme.fontSm
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+        indicator: OrIcon {
+            name: "chevronDown"
+            color: Theme.textSecondary
+            width: 12; height: 12
+            x: npc.width - 20
+            y: (npc.height - 12) / 2
+        }
+        delegate: ItemDelegate {
+            width: npc.width
+            height: 32
+            highlighted: npc.highlightedIndex === index
+            background: Rectangle { color: highlighted ? Theme.bgHover : Theme.bgSurface }
+            contentItem: Label {
+                text: modelData
+                color: highlighted ? Theme.textPrimary : Theme.textSecondary
+                font.pixelSize: Theme.fontSm
+                verticalAlignment: Text.AlignVCenter
+                leftPadding: 10
+            }
+        }
+        popup: Popup {
+            y: npc.height + 2
+            width: npc.width
+            implicitHeight: Math.min(200, contentItem.implicitHeight + 2)
+            padding: 1
+            background: Rectangle { radius: Theme.radiusSm; color: Theme.bgSurface; border.color: Theme.borderStrong; border.width: 1 }
+            contentItem: ListView {
+                clip: true
+                implicitHeight: contentHeight
+                model: npc.popup.visible ? npc.delegateModel : null
+                currentIndex: npc.highlightedIndex
+            }
+        }
+    }
+
     onVisibleChanged: {
         if (visible) {
             projectModel.refreshRecentProjects();
@@ -211,7 +270,10 @@ Rectangle {
                 border.color: Theme.border
                 border.width: 1
 
-                readonly property var filteredRecent: projectModel.searchRecentProjects(welcome.searchQuery)
+                readonly property var filteredRecent: {
+                    var _dep = projectModel.recentProjects;
+                    return projectModel.searchRecentProjects(welcome.searchQuery);
+                }
 
                 ColumnLayout {
                     anchors.fill: parent; anchors.margins: 20; spacing: 14
@@ -245,10 +307,21 @@ Rectangle {
                         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded; width: 10 }
                         model: recentPanel.filteredRecent
                         delegate: Rectangle {
+                            id: recentRow
                             required property var modelData
                             width: ListView.view.width - 10; height: 64; radius: Theme.radiusMd
-                            color: recHover.containsMouse ? Theme.bgHover : Theme.bgSurface
-                            border.color: recHover.containsMouse ? Theme.selectionBorder : Theme.border; border.width: 1
+                            activeFocusOnTab: true
+                            color: (recHover.containsMouse || activeFocus) ? Theme.bgHover : Theme.bgSurface
+                            border.color: (recHover.containsMouse || activeFocus) ? Theme.selectionBorder : Theme.border; border.width: 1
+                            function openEntry() {
+                                if (projectModel.openProject(modelData.path)) {
+                                    welcome.projectReady();
+                                } else {
+                                    welcome.errorBanner = projectModel.lastError || ("Could not open project: " + modelData.path);
+                                }
+                            }
+                            Keys.onReturnPressed: openEntry()
+                            Keys.onEnterPressed: openEntry()
                             RowLayout {
                                 anchors.fill: parent; anchors.margins: 12; spacing: 12
                                 OrIcon { name: "folder"; color: modelData.exists ? Theme.accentHover : Theme.warning; width: 22; height: 22 }
@@ -281,12 +354,10 @@ Rectangle {
                             MouseArea {
                                 id: recHover; anchors.fill: parent; anchors.rightMargin: 108; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    if (projectModel.openProject(modelData.path)) {
-                                        welcome.projectReady();
-                                    } else {
-                                        welcome.errorBanner = projectModel.lastError || ("Could not open project: " + modelData.path);
-                                    }
+                                    recentRow.forceActiveFocus();
+                                    recentRow.openEntry();
                                 }
+                                onDoubleClicked: recentRow.openEntry()
                             }
                         }
                     }
@@ -309,106 +380,145 @@ Rectangle {
         title: "Create New Project"
         modal: true
         anchors.centerIn: parent
-        width: 540
+        width: 560
+        height: 48 + 54 + npCol.implicitHeight + 40
+        padding: 0
         background: Rectangle { radius: Theme.radiusLg; color: Theme.bgPanel; border.color: Theme.borderStrong; border.width: 1 }
-
-        ColumnLayout {
-            width: parent.width; spacing: 12
-            Label { text: "Project Name"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
-            TextField {
-                id: npName; Layout.fillWidth: true; implicitHeight: 38; text: "Untitled Project"
-                color: Theme.textPrimary; font.pixelSize: Theme.fontBase
-                background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: parent.activeFocus ? Theme.accent : Theme.border; border.width: 1 }
-            }
-
-            Label { text: "Save Directory"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+        header: Rectangle {
+            height: 48; color: Theme.bgSurface; radius: Theme.radiusLg
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 12; color: Theme.bgSurface }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 1; color: Theme.border }
             RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                TextField {
-                    id: npDir
-                    Layout.fillWidth: true; implicitHeight: 38
-                    text: appSettings.lastProjectDir || projectModel.defaultProjectsDir()
-                    color: Theme.textPrimary; font.pixelSize: Theme.fontSm; font.family: Theme.fontMono
-                    background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: parent.activeFocus ? Theme.accent : Theme.border; border.width: 1 }
-                }
-                Button {
-                    implicitHeight: 38; leftPadding: 14; rightPadding: 14
-                    onClicked: browseDirDlg.open()
-                    ToolTip.visible: hovered; ToolTip.text: "Select folder to save your .orsp project"
-                    background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgRaised; border.color: Theme.borderStrong; border.width: 1 }
-                    contentItem: RowLayout {
-                        spacing: 6
-                        OrIcon { name: "folder"; color: Theme.accentHover; width: 15; height: 15 }
-                        Label { text: "Browse..."; color: Theme.textPrimary; font.pixelSize: Theme.fontMd; font.weight: Font.Medium }
-                    }
-                }
-            }
-            Label {
-                text: "Will save to: " + npDir.text + "/" + (npName.text.trim() || "Untitled Project") + ".orsp"
-                color: Theme.textMuted; font.pixelSize: Theme.fontXs; elide: Text.ElideMiddle; Layout.fillWidth: true
-            }
-            Label {
-                id: npError; visible: text !== ""; color: Theme.danger; font.pixelSize: Theme.fontSm; wrapMode: Text.WordWrap; Layout.fillWidth: true
-            }
-
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Label { text: "Resolution"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
-                    ComboBox {
-                        id: npRes; Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: Theme.fontSm
-                        model: ["1920x1080 (16:9)", "3840x2160 (16:9)", "1080x1920 (9:16)", "1280x720 (16:9)"]
-                    }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Label { text: "Frame Rate"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
-                    ComboBox {
-                        id: npFps; Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: Theme.fontSm
-                        model: ["24", "25", "30", "59.94", "60"]
-                        currentIndex: 2
-                    }
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true; spacing: 10
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Label { text: "Color Space"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
-                    ComboBox { id: npColor; Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: Theme.fontSm; model: ["Rec.709", "Rec.2020 (PQ)", "sRGB"] }
-                }
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Label { text: "Audio Rate"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
-                    ComboBox { id: npAudio; Layout.fillWidth: true; implicitHeight: 36; font.pixelSize: Theme.fontSm; model: ["48000 Hz", "44100 Hz"] }
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 10
+                Label { text: newProjDialog.title; color: Theme.textPrimary; font.pixelSize: Theme.fontLg; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                ToolButton {
+                    implicitWidth: 30; implicitHeight: 30; padding: 0
+                    onClicked: newProjDialog.close()
+                    background: Rectangle { radius: 4; color: parent.hovered ? Theme.bgHover : "transparent" }
+                    contentItem: OrIcon { name: "close"; color: Theme.textSecondary; width: 13; height: 13; anchors.centerIn: parent }
                 }
             }
         }
-        footer: DialogButtonBox {
-            standardButtons: Dialog.Ok | Dialog.Cancel
-            background: Rectangle { color: "transparent" }
-            onRejected: newProjDialog.close()
-            onAccepted: {
-                var res = npRes.currentIndex;
-                var w = res === 1 ? 3840 : (res === 2 ? 1080 : (res === 3 ? 1280 : 1920));
-                var h = res === 1 ? 2160 : (res === 2 ? 1920 : (res === 3 ? 720 : 1080));
-                var fpsNum = npFps.currentText === "59.94" ? 60000 : parseInt(npFps.currentText);
-                var fpsDen = npFps.currentText === "59.94" ? 1001 : 1;
-                var sr = npAudio.currentIndex === 1 ? 44100 : 48000;
-                var dir = npDir.text.trim();
-                var ok = projectModel.createProject({
-                    name: npName.text.trim() || "Untitled Project",
-                    location: dir,
-                    width: w, height: h, fpsNum: fpsNum, fpsDen: fpsDen,
-                    colorSpace: npColor.currentText, sampleRate: sr
-                });
-                if (ok) {
-                    if (dir !== "") { appSettings.lastProjectDir = dir; appSettings.sync(); }
-                    newProjDialog.close();
-                    welcome.projectReady();
-                } else {
-                    npError.text = projectModel.lastError || "Failed to create project.";
+
+        function submitNewProject() {
+            var res = npRes.currentIndex;
+            var w = res === 1 ? 3840 : (res === 2 ? 1080 : (res === 3 ? 1280 : 1920));
+            var h = res === 1 ? 2160 : (res === 2 ? 1920 : (res === 3 ? 720 : 1080));
+            var fpsNum = npFps.currentText === "59.94" ? 60000 : parseInt(npFps.currentText);
+            var fpsDen = npFps.currentText === "59.94" ? 1001 : 1;
+            var sr = npAudio.currentIndex === 1 ? 44100 : 48000;
+            var dir = npDir.text.trim();
+            var ok = projectModel.createProject({
+                name: npName.text.trim() || "Untitled Project",
+                location: dir,
+                width: w, height: h, fpsNum: fpsNum, fpsDen: fpsDen,
+                colorSpace: npColor.currentText, sampleRate: sr
+            });
+            if (ok) {
+                if (dir !== "") { appSettings.lastProjectDir = dir; appSettings.sync(); }
+                newProjDialog.close();
+                welcome.projectReady();
+            } else {
+                npError.text = projectModel.lastError || "Failed to create project.";
+            }
+        }
+
+        contentItem: Item {
+            implicitWidth: 560
+            implicitHeight: npCol.implicitHeight + 36
+            ColumnLayout {
+                id: npCol
+                anchors.fill: parent; anchors.margins: 18; spacing: 12
+                Label { text: "Project Name"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                TextField {
+                    id: npName; Layout.fillWidth: true; implicitHeight: 38; text: "Untitled Project"
+                    color: Theme.textPrimary; font.pixelSize: Theme.fontBase
+                    background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: parent.activeFocus ? Theme.accent : Theme.border; border.width: 1 }
+                }
+
+                Label { text: "Save Directory"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    TextField {
+                        id: npDir
+                        Layout.fillWidth: true; implicitHeight: 38
+                        text: appSettings.lastProjectDir || projectModel.defaultProjectsDir()
+                        color: Theme.textPrimary; font.pixelSize: Theme.fontSm; font.family: Theme.fontMono
+                        background: Rectangle { radius: Theme.radiusSm; color: Theme.bgInput; border.color: parent.activeFocus ? Theme.accent : Theme.border; border.width: 1 }
+                    }
+                    Button {
+                        implicitHeight: 38; leftPadding: 14; rightPadding: 14
+                        onClicked: browseDirDlg.open()
+                        ToolTip.visible: hovered; ToolTip.text: "Select folder to save your .orsp project"
+                        background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgRaised; border.color: Theme.borderStrong; border.width: 1 }
+                        contentItem: RowLayout {
+                            spacing: 6
+                            OrIcon { name: "folder"; color: Theme.accentHover; width: 15; height: 15 }
+                            Label { text: "Browse..."; color: Theme.textPrimary; font.pixelSize: Theme.fontMd; font.weight: Font.Medium }
+                        }
+                    }
+                }
+                Label {
+                    text: "Will save to: " + npDir.text.trim() + "/" + welcome.sanitizedProjectFileName(npName.text) + ".orsp"
+                    color: Theme.textMuted; font.pixelSize: Theme.fontXs; elide: Text.ElideMiddle; Layout.fillWidth: true
+                }
+                Label {
+                    id: npError; visible: text !== ""; color: Theme.danger; font.pixelSize: Theme.fontSm; wrapMode: Text.WordWrap; Layout.fillWidth: true
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { text: "Resolution"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                        NewProjCombo {
+                            id: npRes; Layout.fillWidth: true
+                            model: ["1920x1080 (16:9)", "3840x2160 (16:9)", "1080x1920 (9:16)", "1280x720 (16:9)"]
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { text: "Frame Rate"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                        NewProjCombo {
+                            id: npFps; Layout.fillWidth: true
+                            model: ["24", "25", "30", "59.94", "60"]
+                            currentIndex: 2
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 10
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { text: "Color Space"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                        NewProjCombo { id: npColor; Layout.fillWidth: true; model: ["Rec.709", "Rec.2020 (PQ)", "sRGB"] }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true; spacing: 4
+                        Label { text: "Audio Rate"; color: Theme.textSecondary; font.pixelSize: Theme.fontMd }
+                        NewProjCombo { id: npAudio; Layout.fillWidth: true; model: ["48000 Hz", "44100 Hz"] }
+                    }
+                }
+            }
+        }
+        footer: Rectangle {
+            height: 54; color: Theme.bgSurface; radius: Theme.radiusLg
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 12; color: Theme.bgSurface }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top; height: 1; color: Theme.border }
+            RowLayout {
+                anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 18; spacing: 10
+                Item { Layout.fillWidth: true }
+                Button {
+                    implicitHeight: 34; leftPadding: 18; rightPadding: 18
+                    onClicked: newProjDialog.close()
+                    background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.bgHover : Theme.bgRaised; border.color: Theme.borderStrong; border.width: 1 }
+                    contentItem: Label { text: "Cancel"; color: Theme.textPrimary; font.pixelSize: Theme.fontSm; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                }
+                Button {
+                    implicitHeight: 34; leftPadding: 18; rightPadding: 18
+                    onClicked: newProjDialog.submitNewProject()
+                    background: Rectangle { radius: Theme.radiusSm; color: parent.hovered ? Theme.exportBlueHover : Theme.exportBlue }
+                    contentItem: Label { text: "Create Project"; color: Theme.exportText; font.pixelSize: Theme.fontSm; font.weight: Font.Bold; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
                 }
             }
         }

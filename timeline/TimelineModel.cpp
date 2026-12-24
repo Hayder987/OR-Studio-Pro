@@ -453,6 +453,16 @@ QString TimelineModel::addTrack(const QString& kindStr, const QString& name) {
         afterTracks.append(t);
     } else if (t.kind == TrackKind::Text || t.kind == TrackKind::Subtitle) {
         afterTracks.prepend(t);
+    } else if (t.kind == TrackKind::Image) {
+        int insertPos = 0;
+        for (int i = 0; i < afterTracks.size(); ++i) {
+            if (afterTracks[i].kind == TrackKind::Text || afterTracks[i].kind == TrackKind::Subtitle) {
+                insertPos = i + 1;
+            } else {
+                break;
+            }
+        }
+        afterTracks.insert(insertPos, t);
     } else if (mainIdx >= 0) {
         afterTracks.insert(mainIdx, t);
     } else {
@@ -533,7 +543,8 @@ QString TimelineModel::findOrCreateCompatibleTrack(const QString& clipKind, qlon
         if (clipKind == QStringLiteral("audio")) return t.kind == TrackKind::Audio;
         if (clipKind == QStringLiteral("subtitle")) return t.kind == TrackKind::Subtitle || t.kind == TrackKind::Text;
         if (clipKind == QStringLiteral("text")) return t.kind == TrackKind::Text;
-        if (clipKind == QStringLiteral("image") || clipKind == QStringLiteral("sticker")) {
+        if (clipKind == QStringLiteral("sticker")) return t.kind == TrackKind::Image;
+        if (clipKind == QStringLiteral("image")) {
             return t.kind == TrackKind::Image || t.kind == TrackKind::Video;
         }
         return t.kind == TrackKind::Video;

@@ -406,12 +406,15 @@ Rectangle {
         // Reusable draggable catalog card delegate helper for Text (30), Effects (30), Transitions (30), Stickers (30)
         // ─── 30 EDITABLE TITLE TEMPLATES ─────────────────────────────────────
         ScrollView {
+            id: txtScroll
             visible: browser.activeCategory === "text"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ColumnLayout {
-                width: parent.width - 10
+                width: Math.max(0, txtScroll.availableWidth - 10)
                 spacing: 6
                 Label {
                     text: "Drag to timeline or click + to insert at playhead."
@@ -424,8 +427,9 @@ Rectangle {
                         required property var modelData
                         Layout.fillWidth: true; implicitHeight: 54
                         radius: Theme.radiusSm
-                        color: txtMouse.containsMouse ? Theme.bgHover : Theme.bgSurface
-                        border.color: txtMouse.containsMouse ? Theme.selectionBorder : Theme.border
+                        HoverHandler { id: txtHover }
+                        color: txtHover.hovered ? Theme.bgHover : Theme.bgSurface
+                        border.color: txtHover.hovered ? Theme.selectionBorder : Theme.border
                         border.width: 1
 
                         RowLayout {
@@ -446,7 +450,7 @@ Rectangle {
                                 Label { text: modelData.category + " · " + modelData.textAnimationIn; color: Theme.textMuted; font.pixelSize: Theme.fontXs; elide: Text.ElideRight; Layout.fillWidth: true }
                             }
                             ToolButton {
-                                visible: txtMouse.containsMouse || hovered
+                                visible: txtHover.hovered || hovered
                                 implicitWidth: 28; implicitHeight: 28; z: 3
                                 ToolTip.visible: hovered; ToolTip.text: "Insert at playhead"
                                 onClicked: browser.addTextRequested(txtCard.modelData)
@@ -458,7 +462,7 @@ Rectangle {
                         MouseArea {
                             id: txtMouse
                             anchors.fill: parent; anchors.rightMargin: 36
-                            hoverEnabled: true; cursorShape: Qt.OpenHandCursor
+                            hoverEnabled: true; preventStealing: true; cursorShape: Qt.OpenHandCursor
                             property bool dragging: false
                             property real startX: 0; property real startY: 0
                             onPressed: function(mouse) { startX = mouse.x; startY = mouse.y; dragging = false; }
@@ -479,6 +483,12 @@ Rectangle {
                                     dragging = false;
                                 }
                             }
+                            onCanceled: {
+                                if (dragging) {
+                                    browser.assetDragEnded(-1, -1);
+                                    dragging = false;
+                                }
+                            }
                             onDoubleClicked: browser.addTextRequested(txtCard.modelData)
                         }
                     }
@@ -488,12 +498,15 @@ Rectangle {
 
         // ─── 30 TRANSITIONS CATALOG ──────────────────────────────────────────
         ScrollView {
+            id: trScroll
             visible: browser.activeCategory === "transitions"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ColumnLayout {
-                width: parent.width - 10
+                width: Math.max(0, trScroll.availableWidth - 10)
                 spacing: 6
                 Label {
                     text: "Select a clip or drag onto the timeline to add at the cut."
@@ -506,8 +519,9 @@ Rectangle {
                         required property var modelData
                         Layout.fillWidth: true; implicitHeight: 52
                         radius: Theme.radiusSm
-                        color: trMouse.containsMouse ? Theme.bgHover : Theme.bgSurface
-                        border.color: trMouse.containsMouse ? Theme.selectionBorder : Theme.border
+                        HoverHandler { id: trHover }
+                        color: trHover.hovered ? Theme.bgHover : Theme.bgSurface
+                        border.color: trHover.hovered ? Theme.selectionBorder : Theme.border
                         border.width: 1
 
                         RowLayout {
@@ -522,7 +536,7 @@ Rectangle {
                                 Label { text: modelData.category + " · " + modelData.defaultDurationSec.toFixed(1) + "s"; color: Theme.textMuted; font.pixelSize: Theme.fontXs; elide: Text.ElideRight; Layout.fillWidth: true }
                             }
                             ToolButton {
-                                visible: trMouse.containsMouse || hovered
+                                visible: trHover.hovered || hovered
                                 implicitWidth: 28; implicitHeight: 28; z: 3
                                 ToolTip.visible: hovered; ToolTip.text: "Apply transition"
                                 onClicked: browser.addTransitionRequested(trCard.modelData.id, trCard.modelData.name, trCard.modelData.defaultDurationSec)
@@ -534,7 +548,7 @@ Rectangle {
                         MouseArea {
                             id: trMouse
                             anchors.fill: parent; anchors.rightMargin: 36
-                            hoverEnabled: true; cursorShape: Qt.OpenHandCursor
+                            hoverEnabled: true; preventStealing: true; cursorShape: Qt.OpenHandCursor
                             property bool dragging: false
                             property real startX: 0; property real startY: 0
                             onPressed: function(mouse) { startX = mouse.x; startY = mouse.y; dragging = false; }
@@ -555,6 +569,12 @@ Rectangle {
                                     dragging = false;
                                 }
                             }
+                            onCanceled: {
+                                if (dragging) {
+                                    browser.assetDragEnded(-1, -1);
+                                    dragging = false;
+                                }
+                            }
                             onDoubleClicked: browser.addTransitionRequested(trCard.modelData.id, trCard.modelData.name, trCard.modelData.defaultDurationSec)
                         }
                     }
@@ -564,12 +584,15 @@ Rectangle {
 
         // ─── 30 EFFECTS CATALOG ──────────────────────────────────────────────
         ScrollView {
+            id: fxScroll
             visible: browser.activeCategory === "effects"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ColumnLayout {
-                width: parent.width - 10
+                width: Math.max(0, fxScroll.availableWidth - 10)
                 spacing: 6
                 Label {
                     text: timelineModel.selectedClipId !== ""
@@ -584,8 +607,9 @@ Rectangle {
                         required property var modelData
                         Layout.fillWidth: true; implicitHeight: 52
                         radius: Theme.radiusSm
-                        color: fxCatMouse.containsMouse ? Theme.bgHover : Theme.bgSurface
-                        border.color: fxCatMouse.containsMouse ? Theme.selectionBorder : Theme.border
+                        HoverHandler { id: fxCatHover }
+                        color: fxCatHover.hovered ? Theme.bgHover : Theme.bgSurface
+                        border.color: fxCatHover.hovered ? Theme.selectionBorder : Theme.border
                         border.width: 1
 
                         RowLayout {
@@ -600,7 +624,7 @@ Rectangle {
                                 Label { text: modelData.category + " · " + modelData.description; color: Theme.textMuted; font.pixelSize: Theme.fontXs; elide: Text.ElideRight; Layout.fillWidth: true }
                             }
                             ToolButton {
-                                visible: fxCatMouse.containsMouse || hovered
+                                visible: fxCatHover.hovered || hovered
                                 implicitWidth: 28; implicitHeight: 28; z: 3
                                 ToolTip.visible: hovered; ToolTip.text: "Apply effect to selected clip"
                                 onClicked: {
@@ -618,7 +642,7 @@ Rectangle {
                         MouseArea {
                             id: fxCatMouse
                             anchors.fill: parent; anchors.rightMargin: 36
-                            hoverEnabled: true; cursorShape: Qt.OpenHandCursor
+                            hoverEnabled: true; preventStealing: true; cursorShape: Qt.OpenHandCursor
                             property bool dragging: false
                             property real startX: 0; property real startY: 0
                             onPressed: function(mouse) { startX = mouse.x; startY = mouse.y; dragging = false; }
@@ -639,6 +663,12 @@ Rectangle {
                                     dragging = false;
                                 }
                             }
+                            onCanceled: {
+                                if (dragging) {
+                                    browser.assetDragEnded(-1, -1);
+                                    dragging = false;
+                                }
+                            }
                             onDoubleClicked: {
                                 if (timelineModel.selectedClipId !== "") {
                                     var inst = effectRegistry.defaultEffectInstanceVariant(fxCatCard.modelData.id);
@@ -653,12 +683,15 @@ Rectangle {
 
         // ─── 30 ORIGINAL COLORFUL ANIMATED STICKERS ──────────────────────────
         ScrollView {
+            id: stkScroll
             visible: browser.activeCategory === "stickers"
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             GridLayout {
-                width: parent.width - 10
+                width: Math.max(0, stkScroll.availableWidth - 10)
                 columns: 2
                 columnSpacing: 6
                 rowSpacing: 6
@@ -719,7 +752,7 @@ Rectangle {
                         MouseArea {
                             id: stkMouse
                             anchors.fill: parent
-                            hoverEnabled: true; cursorShape: Qt.OpenHandCursor
+                            hoverEnabled: true; preventStealing: true; cursorShape: Qt.OpenHandCursor
                             property bool dragging: false
                             property real startX: 0; property real startY: 0
                             onPressed: function(mouse) { startX = mouse.x; startY = mouse.y; dragging = false; }
@@ -737,6 +770,12 @@ Rectangle {
                                 if (dragging) {
                                     var pt = mapToItem(null, mouse.x, mouse.y);
                                     browser.assetDragEnded(pt.x, pt.y);
+                                    dragging = false;
+                                }
+                            }
+                            onCanceled: {
+                                if (dragging) {
+                                    browser.assetDragEnded(-1, -1);
                                     dragging = false;
                                 }
                             }
@@ -807,16 +846,18 @@ Rectangle {
                         anchors.fill: parent
                         anchors.margins: 3
                         radius: Theme.radiusMd
-                        color: cardMouse.containsMouse ? Theme.bgHover : Theme.bgSurface
+                        HoverHandler { id: mediaHover }
+                        color: mediaHover.hovered ? Theme.bgHover : Theme.bgSurface
                         border.color: modelData.missing ? Theme.danger
-                                      : (cardMouse.containsMouse ? Theme.selectionBorder : Theme.border)
-                        border.width: cardMouse.containsMouse ? 1.5 : 1
+                                      : (mediaHover.hovered ? Theme.selectionBorder : Theme.border)
+                        border.width: mediaHover.hovered ? 1.5 : 1
 
                         ColumnLayout {
                             visible: browser.gridView
                             anchors.fill: parent
                             anchors.margins: 5
                             spacing: 4
+                            z: 2
 
                             Rectangle {
                                 Layout.fillWidth: true
@@ -845,7 +886,7 @@ Rectangle {
 
                                 // Favorite star badge
                                 ToolButton {
-                                    visible: modelData.favorite === true || cardMouse.containsMouse
+                                    visible: modelData.favorite === true || mediaHover.hovered || hovered
                                     anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 3
                                     implicitWidth: 22; implicitHeight: 22; padding: 0; z: 3
                                     onClicked: mediaManager.toggleFavorite(modelData.id)
@@ -859,7 +900,7 @@ Rectangle {
 
                                 // Hover-visible + button to insert at playhead!
                                 ToolButton {
-                                    visible: cardMouse.containsMouse || hovered
+                                    visible: mediaHover.hovered || hovered
                                     anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 3
                                     implicitWidth: 26; implicitHeight: 26; padding: 0; z: 4
                                     ToolTip.visible: hovered; ToolTip.text: "Insert at playhead"
@@ -908,6 +949,7 @@ Rectangle {
                             anchors.fill: parent
                             anchors.margins: 6
                             spacing: 8
+                            z: 2
                             Rectangle {
                                 width: 46; height: 34; radius: 4; color: Theme.bgInput; clip: true
                                 Image { anchors.fill: parent; visible: cardWrap.thumbSrc !== ""; source: cardWrap.thumbSrc; fillMode: Image.PreserveAspectCrop; asynchronous: true }
@@ -919,7 +961,7 @@ Rectangle {
                                 Label { text: modelData.resolutionLabel || modelData.mediaType; color: Theme.textMuted; font.pixelSize: 11; elide: Text.ElideRight; Layout.fillWidth: true }
                             }
                             ToolButton {
-                                visible: cardMouse.containsMouse || hovered
+                                visible: mediaHover.hovered || hovered
                                 implicitWidth: 24; implicitHeight: 24; z: 4
                                 onClicked: mediaManager.addMediaToTimeline(modelData.id, -1, "")
                                 background: Rectangle { radius: 12; color: Theme.exportBlue }
@@ -931,6 +973,7 @@ Rectangle {
                             id: cardMouse
                             anchors.fill: parent
                             hoverEnabled: true
+                            preventStealing: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             cursorShape: Qt.OpenHandCursor
                             property bool dragging: false
@@ -952,6 +995,12 @@ Rectangle {
                                 if (dragging) {
                                     var pt = mapToItem(null, mouse.x, mouse.y);
                                     browser.assetDragEnded(pt.x, pt.y);
+                                    dragging = false;
+                                }
+                            }
+                            onCanceled: {
+                                if (dragging) {
+                                    browser.assetDragEnded(-1, -1);
                                     dragging = false;
                                 }
                             }

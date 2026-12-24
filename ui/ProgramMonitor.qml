@@ -555,10 +555,10 @@ Rectangle {
 
                 // Empty state
                 Column {
-                    anchors.centerIn: parent; spacing: 8; visible: !canvasFrame.hasVisuals
+                    anchors.centerIn: parent; spacing: 8; width: Math.max(80, parent.width - 24); visible: !canvasFrame.hasVisuals
                     OrIcon { name: "video"; color: "#334155"; width: 46; height: 46; anchors.horizontalCenter: parent.horizontalCenter }
-                    Label { text: "No clip under playhead"; color: Theme.textPrimary; font.pixelSize: Theme.fontLg; font.weight: Font.Medium; anchors.horizontalCenter: parent.horizontalCenter }
-                    Label { text: "Import media or move the playhead over a clip"; color: Theme.textMuted; font.pixelSize: Theme.fontSm; anchors.horizontalCenter: parent.horizontalCenter }
+                    Label { text: "No clip under playhead"; color: Theme.textPrimary; font.pixelSize: Theme.fontLg; font.weight: Font.Medium; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
+                    Label { text: "Import media or move the playhead over a clip"; color: Theme.textMuted; font.pixelSize: Theme.fontSm; width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap }
                 }
 
                 // Rich animated Text / Title / Subtitle overlays

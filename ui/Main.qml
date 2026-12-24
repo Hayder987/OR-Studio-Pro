@@ -26,6 +26,18 @@ ApplicationWindow {
     property bool _savedTimeline: true
     property string activeCategory: "media"
 
+    readonly property var activeRecoveryEntry: {
+        var entries = projectModel.recoveryEntries;
+        if (!entries || entries.length === 0) return null;
+        for (var i = 0; i < entries.length; ++i) {
+            var e = entries[i];
+            if (!(e.projectId === projectModel.projectId && projectModel.lastSavedText === "recovered (unsaved)")) {
+                return e;
+            }
+        }
+        return null;
+    }
+
     // Preserve recovery autosave safely on window close without overwriting user project file
     onClosing: function(close) {
         if (projectModel.hasProject) {
@@ -112,6 +124,68 @@ ApplicationWindow {
             onSaveRequested: {
                 if (projectModel.projectPath === "") saveProjDlg.open();
                 else projectModel.saveProject();
+            }
+        }
+
+        // Crash recovery banner inside Editor (covers restoreLastProject auto-open)
+        Rectangle {
+            visible: root.activeRecoveryEntry !== null
+            Layout.fillWidth: true
+            implicitHeight: 44
+            color: "#1F2937"
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: Theme.warning
+            }
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 14
+                spacing: 10
+                OrIcon { name: "warning"; color: Theme.warning; width: 16; height: 16 }
+                Label {
+                    text: root.activeRecoveryEntry
+                          ? ("Unsaved session recovery available: " + root.activeRecoveryEntry.projectName)
+                          : ""
+                    color: Theme.textPrimary
+                    font.pixelSize: Theme.fontSm
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                }
+                Button {
+                    implicitHeight: 28; leftPadding: 14; rightPadding: 14
+                    onClicked: {
+                        if (!root.activeRecoveryEntry) return;
+                        if (projectModel.recoverProject(root.activeRecoveryEntry.projectId)) {
+                            playbackController.refreshLayers();
+                        } else {
+                            noticeDlg.showMessage("Recovery Failed", projectModel.lastError || "Failed to recover session.");
+                        }
+                    }
+                    background: Rectangle { radius: 5; color: Theme.warning }
+                    contentItem: Label {
+                        text: "Recover"
+                        color: "#0B0E14"
+                        font.pixelSize: Theme.fontSm
+                        font.weight: Font.Bold
+                    }
+                }
+                Button {
+                    implicitHeight: 28; leftPadding: 14; rightPadding: 14
+                    onClicked: {
+                        if (!root.activeRecoveryEntry) return;
+                        projectModel.discardRecovery(root.activeRecoveryEntry.projectId);
+                    }
+                    background: Rectangle { radius: 5; color: "transparent"; border.color: Theme.borderStrong; border.width: 1 }
+                    contentItem: Label {
+                        text: "Discard"
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.fontSm
+                    }
+                }
             }
         }
 

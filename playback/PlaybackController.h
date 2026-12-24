@@ -134,6 +134,7 @@ private:
     QString m_scrubFramePath;
     QString m_rawFramePath;
     QString m_lastScrubKey;
+    QString m_latestDesiredScrubKey;
     QString m_lastScrubClipId;
     QHash<QString, QString> m_framePathCache;
     QQueue<QString> m_frameCacheOrder;

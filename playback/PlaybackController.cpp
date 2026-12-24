@@ -38,6 +38,9 @@ PlaybackController::PlaybackController(TimelineModel* timeline, ProjectModel* pr
         connect(m_timeline, &TimelineModel::playheadChanged, this, &PlaybackController::refreshLayers);
         connect(m_timeline, &TimelineModel::timelineChanged, this, &PlaybackController::refreshLayers);
     }
+    if (m_project) {
+        connect(m_project, &ProjectModel::mediaChanged, this, &PlaybackController::refreshLayers);
+    }
 
     // Keep disk preview cache bounded (max 300 files / 200 MB, oldest pruned first).
     const QString previewDir = MediaManager::cacheBaseDir() + QStringLiteral("/preview");
@@ -554,7 +557,9 @@ void PlaybackController::scheduleScrubFrame() {
             m_scrubFramePath.clear();
             m_rawFramePath.clear();
             m_lastScrubKey.clear();
+            m_latestDesiredScrubKey.clear();
             m_lastScrubClipId.clear();
+            m_scrubRequestSeq.fetchAndAddOrdered(1);
             emit scrubFrameChanged();
         }
         return;
@@ -597,19 +602,31 @@ void PlaybackController::scheduleScrubFrame() {
                                  .arg(m_activeVideoClip.value(QStringLiteral("gainR")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainG")).toDouble() + m_activeVideoClip.value(QStringLiteral("gainB")).toDouble(), 0, 'f', 2)
                                  .arg(m_activeVideoClip.value(QStringLiteral("lutPath")).toString(), fxSig);
 
-    // Instant in-memory LRU cache hit
+    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(srcPath).arg(srcSec, 0, 'f', 3).arg(targetW);
+    const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
+    const QString rawPathExpected = MediaManager::cacheBaseDir() + QStringLiteral("/preview/raw_%1.jpg").arg(rawHash);
+
+    m_latestDesiredScrubKey = scrubKey;
+
+    // Instant in-memory LRU cache hit (refresh recency & preserve ungraded raw frame path)
     if (m_framePathCache.contains(scrubKey)) {
         const QString cached = m_framePathCache.value(scrubKey);
         if (QFileInfo::exists(cached)) {
+            m_frameCacheOrder.removeOne(scrubKey);
+            m_frameCacheOrder.enqueue(scrubKey);
             m_lastScrubKey = scrubKey;
-            if (m_scrubFramePath != cached) {
+            m_pendingScrub = false;
+            m_scrubRequestSeq.fetchAndAddOrdered(1);
+            const QString rawHit = QFileInfo::exists(rawPathExpected) ? rawPathExpected : cached;
+            if (m_scrubFramePath != cached || m_rawFramePath != rawHit) {
                 m_scrubFramePath = cached;
-                m_rawFramePath = cached;
+                m_rawFramePath = rawHit;
                 emit scrubFrameChanged();
             }
             return;
         }
         m_framePathCache.remove(scrubKey);
+        m_frameCacheOrder.removeOne(scrubKey);
     }
 
     if (scrubKey == m_lastScrubKey && !m_scrubFramePath.isEmpty()) {
@@ -617,15 +634,12 @@ void PlaybackController::scheduleScrubFrame() {
     }
     if (m_decodeInFlight.loadAcquire() > 0) {
         m_pendingScrub = true;
+        m_scrubRequestSeq.fetchAndAddOrdered(1);
         return;
     }
     m_pendingScrub = false;
     m_lastScrubKey = scrubKey;
     const int reqSeq = m_scrubRequestSeq.fetchAndAddOrdered(1) + 1;
-
-    const QString rawKeyRaw = QStringLiteral("%1|%2|%3").arg(srcPath).arg(srcSec, 0, 'f', 3).arg(targetW);
-    const QString rawHash = QString::fromLatin1(QCryptographicHash::hash(rawKeyRaw.toUtf8(), QCryptographicHash::Sha1).toHex().left(16));
-    const QString rawPathExpected = MediaManager::cacheBaseDir() + QStringLiteral("/preview/raw_%1.jpg").arg(rawHash);
 
     const QVariantMap clipCopy = m_activeVideoClip;
     const bool wantScopes = m_scopesEnabled;
@@ -644,14 +658,17 @@ void PlaybackController::scheduleScrubFrame() {
             self->m_decodeInFlight.storeRelease(0);
             if (!out.isEmpty()) {
                 self->m_framePathCache.insert(scrubKey, out);
+                self->m_frameCacheOrder.removeOne(scrubKey);
                 self->m_frameCacheOrder.enqueue(scrubKey);
                 while (self->m_frameCacheOrder.size() > 60) {
                     const QString old = self->m_frameCacheOrder.dequeue();
                     self->m_framePathCache.remove(old);
                 }
             }
-            // Latest-request wins so stale decodes never overwrite a newer playhead frame
-            if (reqSeq == self->m_scrubRequestSeq.loadAcquire() && !self->m_pendingScrub) {
+            // Only publish if this decoded result matches the latest requested clip + frame!
+            if (reqSeq == self->m_scrubRequestSeq.loadAcquire()
+                    && scrubKey == self->m_latestDesiredScrubKey
+                    && !self->m_pendingScrub) {
                 bool changed = false;
                 if (!out.isEmpty() && self->m_scrubFramePath != out) {
                     self->m_scrubFramePath = out;
@@ -667,6 +684,8 @@ void PlaybackController::scheduleScrubFrame() {
                     self->m_liveScopes = scopes;
                     emit self->scopesChanged();
                 }
+            } else if (scrubKey != self->m_latestDesiredScrubKey && !self->m_playing) {
+                self->m_pendingScrub = true;
             }
             if (self->m_pendingScrub && !self->m_playing) {
                 self->m_pendingScrub = false;

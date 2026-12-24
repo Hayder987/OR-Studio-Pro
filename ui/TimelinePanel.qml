@@ -23,6 +23,37 @@ Rectangle {
 
     property string renamingTrackId: ""
     property string renamingTrackText: ""
+    property real snapGuideTicks: -1
+
+    function computeSnapGuide(candidateTicks, ignoreClipId) {
+        if (!timelineModel.snappingEnabled) return -1;
+        var threshold = (10.0 / Math.max(1.0, pps)) * ticksPerSec;
+        var best = -1;
+        var bestDist = threshold + 1;
+        function check(t) {
+            var d = Math.abs(t - candidateTicks);
+            if (d <= threshold && d < bestDist) {
+                bestDist = d;
+                best = t;
+            }
+        }
+        check(0);
+        check(timelineModel.playheadTicks);
+        if (timelineModel.inPointTicks >= 0) check(timelineModel.inPointTicks);
+        if (timelineModel.outPointTicks >= 0) check(timelineModel.outPointTicks);
+        var trks = timelineModel.tracks;
+        for (var ti = 0; ti < trks.length; ++ti) {
+            var cs = trks[ti].clips || [];
+            for (var ci = 0; ci < cs.length; ++ci) {
+                if (cs[ci].id === ignoreClipId) continue;
+                check(cs[ci].startTicks);
+                check(cs[ci].startTicks + cs[ci].durationTicks);
+            }
+        }
+        var mks = timelineModel.markers || [];
+        for (var mi = 0; mi < mks.length; ++mi) check(mks[mi].positionTicks);
+        return best;
+    }
 
     function ticksToX(ticks) { return (ticks / ticksPerSec) * pps; }
     function xToTicks(px) { return Math.max(0, Math.round((px / pps) * ticksPerSec)); }
@@ -892,6 +923,7 @@ Rectangle {
                                 MouseArea {
                                     anchors.fill: parent
                                     anchors.leftMargin: 7; anchors.rightMargin: 7
+                                    preventStealing: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     cursorShape: timelineModel.activeTool === "razor" ? Qt.SplitHCursor
                                                  : (timelineModel.activeTool === "hand" ? Qt.OpenHandCursor : Qt.PointingHandCursor)
@@ -921,8 +953,12 @@ Rectangle {
                                         var pt = mapToItem(tracksCol, mouse.x, mouse.y);
                                         clipItem.liveDragDx = pt.x - pressX;
                                         clipItem.liveDragDy = pt.y - pressY;
+                                        var cand = Math.max(0, origStart + Math.round((clipItem.liveDragDx / tl.pps) * tl.ticksPerSec));
+                                        var snapStart = tl.computeSnapGuide(cand, modelData.id);
+                                        tl.snapGuideTicks = snapStart >= 0 ? snapStart : tl.computeSnapGuide(cand + modelData.durationTicks, modelData.id);
                                     }
                                     onReleased: function(mouse) {
+                                        tl.snapGuideTicks = -1;
                                         if (trackLane.modelData.locked || timelineModel.activeTool === "razor") {
                                             clipItem.liveDragDx = 0; clipItem.liveDragDy = 0; return;
                                         }
@@ -944,6 +980,7 @@ Rectangle {
                                             }
                                         }
                                     }
+                                    onCanceled: { clipItem.liveDragDx = 0; clipItem.liveDragDy = 0; tl.snapGuideTicks = -1; }
                                 }
 
                                 Menu {
@@ -967,6 +1004,7 @@ Rectangle {
                                 // Left trim handle with immediate live feedback
                                 MouseArea {
                                     width: 7; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                    preventStealing: true
                                     cursorShape: Qt.SizeHorCursor
                                     property real pressX: 0
                                     property real origStart: 0
@@ -978,19 +1016,23 @@ Rectangle {
                                     onPositionChanged: function(mouse) {
                                         if (pressed && !trackLane.modelData.locked) {
                                             clipItem.liveTrimLeftDx = Math.min(clipItem.width - 24, mapToItem(tracksCol, mouse.x, 0).x - pressX);
+                                            tl.snapGuideTicks = tl.computeSnapGuide(Math.max(0, origStart + Math.round((clipItem.liveTrimLeftDx / tl.pps) * tl.ticksPerSec)), modelData.id);
                                         }
                                     }
                                     onReleased: function(mouse) {
+                                        tl.snapGuideTicks = -1;
                                         var dx = mapToItem(tracksCol, mouse.x, 0).x - pressX;
                                         clipItem.liveTrimLeftDx = 0;
                                         if (!trackLane.modelData.locked && Math.abs(dx) > 2) {
                                             timelineModel.trimClipLeft(modelData.id, origStart + Math.round((dx / tl.pps) * tl.ticksPerSec));
                                         }
                                     }
+                                    onCanceled: { clipItem.liveTrimLeftDx = 0; tl.snapGuideTicks = -1; }
                                 }
                                 // Right trim handle with immediate live feedback
                                 MouseArea {
                                     width: 7; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                    preventStealing: true
                                     cursorShape: Qt.SizeHorCursor
                                     property real pressX: 0
                                     property real origDur: 0
@@ -1002,9 +1044,11 @@ Rectangle {
                                     onPositionChanged: function(mouse) {
                                         if (pressed && !trackLane.modelData.locked) {
                                             clipItem.liveTrimRightDx = Math.max(-(clipItem.width - 24), mapToItem(tracksCol, mouse.x, 0).x - pressX);
+                                            tl.snapGuideTicks = tl.computeSnapGuide(Math.max(0, modelData.startTicks + origDur + Math.round((clipItem.liveTrimRightDx / tl.pps) * tl.ticksPerSec)), modelData.id);
                                         }
                                     }
                                     onReleased: function(mouse) {
+                                        tl.snapGuideTicks = -1;
                                         var dx = mapToItem(tracksCol, mouse.x, 0).x - pressX;
                                         clipItem.liveTrimRightDx = 0;
                                         if (!trackLane.modelData.locked && Math.abs(dx) > 2) {
@@ -1013,6 +1057,7 @@ Rectangle {
                                             else timelineModel.trimClipRight(modelData.id, nextDur);
                                         }
                                     }
+                                    onCanceled: { clipItem.liveTrimRightDx = 0; tl.snapGuideTicks = -1; }
                                 }
                             }
                         }
@@ -1063,7 +1108,7 @@ Rectangle {
                                 MouseArea {
                                     id: trBodyMouse
                                     anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6
-                                    hoverEnabled: true
+                                    hoverEnabled: true; preventStealing: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     cursorShape: Qt.SizeHorCursor
                                     property real pressX: 0
@@ -1086,10 +1131,12 @@ Rectangle {
                                             timelineModel.moveTransition(modelData.id, origStart + Math.round((dx / tl.pps) * tl.ticksPerSec));
                                         }
                                     }
+                                    onCanceled: { trBlock.liveDx = 0; }
                                 }
                                 // Left resize
                                 MouseArea {
                                     width: 6; anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                    preventStealing: true
                                     cursorShape: Qt.SizeHorCursor
                                     property real pressX: 0; property real origStart: 0; property real origDur: 0
                                     onPressed: function(mouse) {
@@ -1104,10 +1151,12 @@ Rectangle {
                                         var dt = Math.round((dx / tl.pps) * tl.ticksPerSec);
                                         if (Math.abs(dx) > 2) timelineModel.resizeTransition(modelData.id, Math.max(0, origStart + dt), origDur - dt);
                                     }
+                                    onCanceled: { trBlock.liveLeftDx = 0; }
                                 }
                                 // Right resize
                                 MouseArea {
                                     width: 6; anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                    preventStealing: true
                                     cursorShape: Qt.SizeHorCursor
                                     property real pressX: 0; property real origStart: 0; property real origDur: 0
                                     onPressed: function(mouse) {
@@ -1122,6 +1171,7 @@ Rectangle {
                                         var dt = Math.round((dx / tl.pps) * tl.ticksPerSec);
                                         if (Math.abs(dx) > 2) timelineModel.resizeTransition(modelData.id, origStart, origDur + dt);
                                     }
+                                    onCanceled: { trBlock.liveRightDx = 0; }
                                 }
                                 Menu {
                                     id: trCtxMenu
@@ -1153,6 +1203,24 @@ Rectangle {
                         drop.acceptProposedAction();
                     }
                 }
+            }
+        }
+
+        // Magnetic snapping indicator line (shown during clip drag/trim near snap targets)
+        Rectangle {
+            id: snapGuideLine
+            readonly property real pxX: tl.ticksToX(tl.snapGuideTicks) - lanesFlick.contentX
+            visible: tl.snapGuideTicks >= 0 && pxX >= 0 && pxX <= (tl.width - tl.gutterWidth)
+            x: tl.gutterWidth + pxX - 0.75
+            y: 0
+            width: 1.5
+            height: parent.height - 14
+            color: Theme.selectionBorder
+            z: 24
+            Rectangle {
+                x: -3; y: 1
+                width: 7.5; height: 7.5; radius: 4
+                color: Theme.selectionBorder
             }
         }
 

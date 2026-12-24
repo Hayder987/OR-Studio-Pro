@@ -80,9 +80,14 @@ Dialog {
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
                 ComboBox {
+                    id: runtimeCombo
                     implicitWidth: 190; implicitHeight: 34; font.pixelSize: Theme.fontSm
                     model: agentTerminal.detectedRuntimes
                     textRole: "label"; valueRole: "id"
+                    Component.onCompleted: {
+                        var idx = indexOfValue(agentDlg.selectedRuntime);
+                        if (idx >= 0) currentIndex = idx;
+                    }
                     onActivated: agentDlg.selectedRuntime = currentValue
                     ToolTip.visible: hovered
                     ToolTip.text: {
